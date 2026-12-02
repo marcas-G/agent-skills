@@ -1,7 +1,5 @@
 # 工程 / Engineering
 
-| Skill | Claude Code plugin | Portable behavior |
-|---|---|---|
-| [fractal](../skills/fractal/SKILL.md) | [fractal](../plugins/fractal) | P0–P8 workflow; no automatic gates outside Claude |
+- [recursive-system-design](../skills/recursive-system-design/SKILL.md): 递归系统观、职责分配和整体局部一致性 / Recursive systems thinking.
 
-完整插件：`/plugin install <name>@agent-skills`。Portable Skills 支持带 `_plugin/` 的运行资源，但不自动注册命令或 Hook。
+Claude Code: `/plugin install thinking@agent-skills`.

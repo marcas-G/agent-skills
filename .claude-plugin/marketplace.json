@@ -4,23 +4,13 @@
     "name": "marcas-G"
   },
   "metadata": {
-    "description": "Reusable Agent Skills: Claude Code native plugins and portable Agent Skills."
+    "description": "Shim: small additions, essential capabilities."
   },
   "plugins": [
     {
-      "name": "plainkit",
-      "source": "./plugins/plainkit",
-      "description": "Reader-adapted explanation and terminology unpacking, plus open-ended cross-domain exploration."
-    },
-    {
-      "name": "req-collector",
-      "source": "./plugins/req-collector",
-      "description": "Stateful requirements interviewing and specification drafting."
-    },
-    {
-      "name": "fractal",
-      "source": "./plugins/fractal",
-      "description": "Recursive systems engineering with state, stage commands and hooks."
+      "name": "thinking",
+      "source": "./plugins/thinking",
+      "description": "Four independent thinking skills with optional references."
     },
     {
       "name": "optloop",

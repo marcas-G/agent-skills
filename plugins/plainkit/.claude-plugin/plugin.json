@@ -1,9 +1,0 @@
-{
-  "name": "plainkit",
-  "description": "通用理解与探索工具箱：plain（认知适配、领域桥、术语解构）、cross-domain-exploration（跨领域开放搜索与启发探索）。",
-  "version": "0.2.0",
-  "author": {
-    "name": "lgao"
-  },
-  "license": "MIT"
-}

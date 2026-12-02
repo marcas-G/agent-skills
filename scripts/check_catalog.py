@@ -7,24 +7,15 @@ import sys
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
-EXPECTED = {
-    "plain", "cross-domain-exploration", "req-collect",
-    "fractal", "optloop",
+THINKING = {
+    "explain-clearly", "cross-domain-research",
+    "clarify-requirements", "recursive-system-design",
 }
-NATIVE = {
-    "plain": "plainkit",
-    "cross-domain-exploration": "plainkit", "req-collect": "req-collector",
-    "fractal": "fractal", "optloop": "optloop",
-}
-DIRECT = {
-    "plain": "plugins/plainkit/skills/plain",
-    "cross-domain-exploration": "plugins/plainkit/skills/cross-domain-exploration",
-    "req-collect": "plugins/req-collector/skills/req-collect",
-}
+EXPECTED = THINKING | {"optloop"}
+NATIVE = {**dict.fromkeys(THINKING, "thinking"), "optloop": "optloop"}
+DIRECT = {name: f"plugins/thinking/skills/{name}" for name in THINKING}
 CATEGORIES = {"reasoning", "requirements", "engineering", "automation"}
 REQUIRED_RUNTIME = [
-    "plugins/fractal/scripts/fractal.py",
-    "plugins/fractal/hooks/hooks.json",
     "plugins/optloop/scripts/optloop.py",
     "plugins/optloop/bin/optloop",
     "plugins/optloop/runtime/claude-home/CLAUDE.md",
@@ -76,7 +67,14 @@ for row in records:
 require(found == EXPECTED, "Skill IDs missing from catalog")
 require({p.parent.name for p in (ROOT / "skills").glob("*/SKILL.md")} == EXPECTED,
         "Portable skill directories do not match catalog")
-require(not (ROOT / "plugins/plainkit/skills/termcard").exists(), "Legacy termcard skill still present")
+for old in ("plainkit", "req-collector", "fractal"):
+    require(not (ROOT / "plugins" / old).exists(), f"Legacy plugin still present: {old}")
+for path in (ROOT / "plugins/thinking").rglob("*"):
+    if path.is_file():
+        require(path.suffix not in {".py", ".sh", ".js", ".ts"} and not any(
+            part in {"hooks", "commands", "scripts", "agents"}
+            for part in path.relative_to(ROOT / "plugins/thinking").parts
+        ), f"Unexpected runtime asset in thinking: {path}")
 
 for category in CATEGORIES:
     require((ROOT / "categories" / (category + ".md")).is_file(), f"Missing category {category}")
@@ -86,7 +84,7 @@ for path in ("README.md", "README.en.md", "SOURCES.md", "scripts/install.py", "d
 marketplace = json.loads((ROOT / ".claude-plugin/marketplace.json").read_text(encoding="utf-8"))
 plugins = marketplace.get("plugins", [])
 require(marketplace.get("name") == "agent-skills", "Marketplace name mismatch")
-require(len(plugins) == 4, "Expected four native plugins")
+require(len(plugins) == 2, "Expected two native plugins")
 seen = set()
 for entry in plugins:
     name, source = entry.get("name", ""), entry.get("source", "")
@@ -116,6 +114,15 @@ for name, original in DIRECT.items():
                             f"{name}: diverged original file {rel}")
     else:
         errors.append(f"{name}: missing original source {src}")
+
+require({p.parent.name for p in (ROOT / "plugins/thinking/skills").glob("*/SKILL.md")} == THINKING,
+        "Thinking plugin skill directories do not match catalog")
+for name in THINKING:
+    portable = ROOT / "skills" / name
+    native = ROOT / DIRECT[name]
+    require({p.relative_to(portable) for p in portable.rglob("*") if p.is_file()} ==
+            {p.relative_to(native) for p in native.rglob("*") if p.is_file()},
+            f"{name}: portable and native file lists differ")
 
 for path in REQUIRED_RUNTIME:
     require((ROOT / path).is_file(), f"Missing native runtime asset: {path}")

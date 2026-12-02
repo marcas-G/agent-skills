@@ -12,13 +12,10 @@ import sys
 
 HERE = Path(__file__).resolve().parents[1]
 SKILLS = (
-    "plain", "cross-domain-exploration", "req-collect",
-    "fractal", "optloop",
+    "explain-clearly", "cross-domain-research",
+    "clarify-requirements", "recursive-system-design", "optloop",
 )
-RUNTIME = {
-    "fractal": "fractal",
-    "optloop": "optloop",
-}
+RUNTIME = {"optloop": "optloop"}
 PROJECT_LOCATIONS = {
     "universal": ".agents/skills",
     "codex": ".agents/skills",
@@ -47,7 +44,7 @@ def parse_args(argv=None):
     p.add_argument("--target", type=Path, help="Override home/project base directory")
     p.add_argument("--only", nargs="+", choices=SKILLS, help="Install only selected skills")
     p.add_argument("--no-runtime", action="store_true",
-                   help="Omit bundled executable plugin payloads from 2 adapter skills")
+                   help="Omit bundled executable plugin payloads for optloop")
     p.add_argument("--force", action="store_true", help="Replace already installed skill directories")
     p.add_argument("--dry-run", action="store_true", help="Print actions without writing files")
     p.add_argument("--list", action="store_true", help="Print skill IDs and exit")

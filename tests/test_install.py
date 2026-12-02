@@ -16,23 +16,25 @@ class InstallerTests(unittest.TestCase):
     def test_install_universal_and_runtime(self):
         with tempfile.TemporaryDirectory() as temp:
             r = self.run_cli("--agent", "universal", "--scope", "project",
-                             "--target", temp, "--only", "plain", "fractal")
+                             "--target", temp, "--only", "explain-clearly", "optloop")
             self.assertEqual(r.returncode, 0, r.stderr)
             dst = Path(temp) / ".agents" / "skills"
-            self.assertTrue((dst / "plain" / "SKILL.md").is_file())
-            self.assertTrue((dst / "fractal" / "_plugin" / "scripts" / "fractal.py").is_file())
+            self.assertTrue((dst / "explain-clearly" / "SKILL.md").is_file())
+            self.assertTrue((dst / "optloop" / "_plugin" / "scripts" / "optloop.py").is_file())
+            self.assertFalse((dst / "explain-clearly" / "_plugin").exists())
+            self.assertTrue((dst / "explain-clearly" / "references" / "examples.md").is_file())
             duplicate = self.run_cli("--agent", "universal", "--scope", "project",
-                                     "--target", temp, "--only", "plain")
+                                     "--target", temp, "--only", "explain-clearly")
             self.assertNotEqual(duplicate.returncode, 0)
             replace = self.run_cli("--agent", "universal", "--scope", "project",
-                                   "--target", temp, "--only", "plain", "--force")
+                                   "--target", temp, "--only", "explain-clearly", "--force")
             self.assertEqual(replace.returncode, 0, replace.stderr)
 
     def test_list_matches_supported_skills(self):
         r = self.run_cli("--list")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(set(r.stdout.splitlines()), {
-            "plain", "cross-domain-exploration", "req-collect", "fractal", "optloop",
+            "explain-clearly", "cross-domain-research", "clarify-requirements", "recursive-system-design", "optloop",
         })
         self.assertEqual(len(r.stdout.splitlines()), 5)
 
@@ -55,9 +57,9 @@ class InstallerTests(unittest.TestCase):
         for agent, relative in paths.items():
             with self.subTest(agent=agent), tempfile.TemporaryDirectory() as temp:
                 r = self.run_cli("--agent", agent, "--scope", "project",
-                                 "--target", temp, "--only", "plain", "--no-runtime")
+                                 "--target", temp, "--only", "explain-clearly", "--no-runtime")
                 self.assertEqual(r.returncode, 0, r.stderr)
-                self.assertTrue((Path(temp) / relative / "plain" / "SKILL.md").is_file())
+                self.assertTrue((Path(temp) / relative / "explain-clearly" / "SKILL.md").is_file())
 
 
 if __name__ == "__main__":

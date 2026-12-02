@@ -1,67 +1,67 @@
 schema_version: 1
-catalog_version: '0.4.0'
+catalog_version: '0.5.0'
 updated_at: '2026-12-02'
 owner: marcas-G
 principles:
-  - '只索引通用能力；不复制或修改项目内部技能'
-  - '本仓库完整保存通用插件运行包；原项目内的专属技能不受影响'
-  - '跨 Agent Skill 发现不等于 Claude 原生 Hook/命令已集成或运行验证'
+  - '思想型 Skill 提供视角、原则与按需参考，不规定执行流程'
+  - 'optloop 保留独立的优化运行机制'
+  - '跨 Agent Skill 发现不等于运行时集成或验证'
 skills:
-  - id: plain
+  - id: explain-clearly
     category: reasoning
     kind: skill
-    description: '把专业内容与术语映射到读者已有知识空间，解释机制、命名误导和边界'
-    triggers: ['说人话', '解释这段', '用我懂的领域讲', '术语卡', '讲本质']
+    description: '在用户已有认知空间中重建知识和术语机制'
+    triggers: ["说人话","讲本质","领域桥","术语解构"]
     repository: marcas-G/agent-skills
     branch: main
-    source_path: skills/plain/SKILL.md
-    native_plugin_path: plugins/plainkit
+    source_path: skills/explain-clearly/SKILL.md
+    native_plugin_path: plugins/thinking
     provenance_repository: marcas-G/plainkit
-    entrypoint: plain
-    prerequisites: ['Claude Code 或兼容 Skills 的 Agent', '用户状态目录可写（长期记忆模式）']
-    version: '0.2.0'
-    status: bundled-not-runtime-verified
-  - id: cross-domain-exploration
-    category: reasoning
-    kind: skill
-    description: '从开放主题出发，在其他领域主动搜索非平凡启发，延迟收敛'
-    triggers: ['跨领域类比', '去其他领域找解法', '换个思路']
-    repository: marcas-G/agent-skills
-    branch: main
-    source_path: skills/cross-domain-exploration/SKILL.md
-    native_plugin_path: plugins/plainkit
-    provenance_repository: marcas-G/plainkit
-    entrypoint: cross-domain-exploration
-    prerequisites: ['Claude Code 或兼容 Skills 的 Agent', '外部搜索工具可选；不可用时必须说明来源局限']
-    version: '0.1.0 (plugin manifest)'
-    status: bundled-not-runtime-verified
-  - id: req-collect
-    category: requirements
-    kind: plugin
-    description: '多轮访谈，形成结构化、可追溯的需求文档'
-    triggers: ['需求收集', '整理需求', 'requirement gathering']
-    repository: marcas-G/agent-skills
-    branch: main
-    source_path: skills/req-collect/SKILL.md
-    native_plugin_path: plugins/req-collector
-    provenance_repository: marcas-G/req-collector
-    entrypoint: '/req-collector:req'
-    prerequisites: ['Claude Code 插件机制', '项目目录可写（docs/requirements/）']
+    entrypoint: explain-clearly
+    prerequisites: ['兼容 Agent Skills 的 Agent']
     version: '0.1.0'
     status: bundled-not-runtime-verified
-  - id: fractal
-    category: engineering
-    kind: plugin-suite
-    description: '递归需求驱动系统工程；10 个阶段/递归 Skill 作为一套插件维护'
-    triggers: ['系统工程', 'fractal-start', '递归分解']
+  - id: cross-domain-research
+    category: reasoning
+    kind: skill
+    description: '调研其他领域真实解法，扩大可能性空间'
+    triggers: ["跨领域类比","去其他领域找解法","换个思路"]
     repository: marcas-G/agent-skills
     branch: main
-    source_path: skills/fractal/SKILL.md
-    native_plugin_path: plugins/fractal
+    source_path: skills/cross-domain-research/SKILL.md
+    native_plugin_path: plugins/thinking
+    provenance_repository: marcas-G/plainkit
+    entrypoint: cross-domain-research
+    prerequisites: ['兼容 Agent Skills 的 Agent', '可用的检索工具有助于真实调研']
+    version: '0.1.0'
+    status: bundled-not-runtime-verified
+  - id: clarify-requirements
+    category: requirements
+    kind: skill
+    description: '忠实理解用户意图，澄清歧义和矛盾'
+    triggers: ["需求收集","澄清需求","requirement gathering"]
+    repository: marcas-G/agent-skills
+    branch: main
+    source_path: skills/clarify-requirements/SKILL.md
+    native_plugin_path: plugins/thinking
+    provenance_repository: marcas-G/req-collector
+    entrypoint: clarify-requirements
+    prerequisites: ['兼容 Agent Skills 的 Agent']
+    version: '0.1.0'
+    status: bundled-not-runtime-verified
+  - id: recursive-system-design
+    category: engineering
+    kind: skill
+    description: '递归认识系统，保持整体与局部一致'
+    triggers: ["系统工程","递归设计","系统分解"]
+    repository: marcas-G/agent-skills
+    branch: main
+    source_path: skills/recursive-system-design/SKILL.md
+    native_plugin_path: plugins/thinking
     provenance_repository: marcas-G/fractal
-    entrypoint: '/fractal-start'
-    prerequisites: ['Claude Code 插件机制', 'Python 3', 'macOS / Linux / WSL / Git-Bash（README 所述）']
-    version: '0.2.0'
+    entrypoint: recursive-system-design
+    prerequisites: ['兼容 Agent Skills 的 Agent']
+    version: '0.1.0'
     status: bundled-not-runtime-verified
   - id: optloop
     category: automation
@@ -77,11 +77,6 @@ skills:
     prerequisites: ['bash', 'Python 3', 'Docker daemon', '容器中可用 Claude CLI 和相应认证配置']
     version: '0.1.36'
     status: bundled-not-runtime-verified
-exclusions:
-  project_local: [factor-loop, stock, paperfactory, opencode]
-  generated_or_evaluation: [skill-compiler]
-  domain_specific: [greet]
 notes:
-  - '分类依据：2026-11-12 文件级盘点及 2026-11-16 仓库主分支文件、插件清单核验'
-  - '本目录包含标准 Skill 与原生插件运行包；Claude 通过 Marketplace 安装，其他 Agent 通过安装器安装'
-  - '原项目仓库未更改；旧私有仓库中仅复制通用插件运行资产，未迁移项目数据或研究记录'
+  - '前四个 Skill 不依赖专用运行时、Hook 或状态文件'
+  - '原独立仓库与 Git 历史保持不变'

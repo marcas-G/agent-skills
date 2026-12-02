@@ -4,7 +4,7 @@ Portable skills follow the `SKILL.md` directory convention, while the Claude Cod
 
 | Agent | User skill directory | Project skill directory | Mode |
 |---|---|---|---|
-| Claude Code | `~/.claude/skills` | `.claude/skills` | 5 portable skills; also 4 native Marketplace plugins |
+| Claude Code | `~/.claude/skills` | `.claude/skills` | 5 portable skills; also 2 native Marketplace plugins |
 | Codex | `~/.agents/skills` | `.agents/skills` | 5 portable skills |
 | Cursor | `~/.cursor/skills` | `.cursor/skills` | 5 portable skills; `.agents/skills` also recognized |
 | OpenCode | `~/.config/opencode/skills` | `.opencode/skills` | 5 portable skills; `.agents/skills` also recognized |
@@ -13,7 +13,7 @@ Portable skills follow the `SKILL.md` directory convention, while the Claude Cod
 
 `python3 scripts/install.py --agent universal` puts portable skills at `~/.agents/skills`, suitable for Codex, Cursor, OpenCode, Gemini CLI and Copilot. For Claude Code's native plugin commands/hooks, install through the Marketplace instead. To install into project workspace, use `--scope project`, or add `--target /path/to/project`.
 
-**Portable limitations:** Claude-specific hooks, commands, subagent registration and stateful enforcement do not automatically work in another agent. The installer includes runtime scripts in `_plugin/` for the two adapter skills unless `--no-runtime` is specified. Runtime existence does not imply execution or agent integration. OptLoop also requires Docker/Claude CLI credentials.
+**Portable limitations:** Claude-specific hooks, commands, subagent registration and stateful enforcement do not automatically work in another agent. Only `optloop` includes a runtime payload in `_plugin/` unless `--no-runtime` is specified. The other four skills are self-contained Markdown guidance and optional references, with no native hooks or scripts. Runtime existence does not imply execution or agent integration. OptLoop also requires Docker/Claude CLI credentials.
 
 ## Source documentation
 

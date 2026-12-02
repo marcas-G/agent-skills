@@ -1,110 +1,49 @@
-# Agent Skills Marketplace
+# Shim
 
-[简体中文](README.md) | **English**
+[简体中文](README.md)
 
-A consolidated, installable collection of reusable Agent Skills: **5 portable Agent Skills** and **4 complete Claude Code plugins**, with their actual source files in this repository.
+**Small additions. Essential capabilities.**
 
-> Claude Code Marketplace installs native commands, hooks and plugin runtimes. Other assistants consume standardized `SKILL.md` directories with a cross-platform installer. Skill discovery does **not** imply that Claude-specific enforcement or background services work natively elsewhere.
+Shim gives agents complementary ways of thinking rather than prescribing execution procedures.
 
-## Included capabilities
+| Skill | Purpose |
+|---|---|
+| [explain-clearly](skills/explain-clearly/SKILL.md) | Reconstruct unfamiliar concepts in the reader's existing conceptual space |
+| [cross-domain-research](skills/cross-domain-research/SKILL.md) | Expand the possibility space through research across disciplines |
+| [clarify-requirements](skills/clarify-requirements/SKILL.md) | Preserve user intent, ambiguity, and unresolved decisions |
+| [recursive-system-design](skills/recursive-system-design/SKILL.md) | Reason recursively about systems and cross-level consistency |
+| [optloop](skills/optloop/SKILL.md) | Docker-isolated iterative optimization supervisor |
 
-| Skill | Purpose | Native Claude plugin | Portable delivery |
-|---|---|---|---|
-| [plain](skills/plain/SKILL.md) | Reader-adapted explanation, conceptual bridges, and terminology unpacking | `plainkit` | Instruction Skill |
-| [cross-domain-exploration](skills/cross-domain-exploration/SKILL.md) | Search other disciplines for unexpected, useful ideas | `plainkit` | Instruction Skill |
-| [req-collect](skills/req-collect/SKILL.md) | Stateful requirements interviews | `req-collector` | Skill plus references |
-| [fractal](skills/fractal/SKILL.md) | Recursive requirements-driven systems engineering | `fractal` | Workflow adapter, optional scripts |
-| [optloop](skills/optloop/SKILL.md) | Isolated, evidence-based optimization loops | `optloop` | Workflow adapter, optional runtime |
+The first four contain only principles and optional references, not mandatory workflows, scripts, hooks, or state machines. OptLoop retains its independent runtime.
 
-Browse by category: [Reasoning](categories/reasoning.md) · [Requirements](categories/requirements.md) · [Engineering](categories/engineering.md) · [Automation](categories/automation.md).
+## Install
 
-## Option A — Claude Code Marketplace (full native plugins)
-
-Inside Claude Code:
+Claude Code:
 
 ```text
 /plugin marketplace add marcas-G/agent-skills
-/plugin install plainkit@agent-skills
-/plugin install req-collector@agent-skills
-/plugin install fractal@agent-skills
+/plugin install thinking@agent-skills
 /plugin install optloop@agent-skills
 ```
 
-Install only the packages you need. The Marketplace index is [`.claude-plugin/marketplace.json`](.claude-plugin/marketplace.json); executable plugin packages live under `plugins/`. The original commands, agents, scripts, hooks and skills are bundled together where required.
-
-- `plainkit` provides two skills in one plugin.
-- `fractal` relies on Claude Code hooks and Python to enforce gates.
-- `optloop` requires bash, Python, Docker, an authenticated Claude CLI inside workers and suitable permissions; installing it does not start the service.
-- Local user state, credentials and secrets are not included.
-
-## Option B — Codex, Cursor, OpenCode, Gemini CLI and GitHub Copilot
+Other compatible agents:
 
 ```bash
 git clone https://github.com/marcas-G/agent-skills.git
 cd agent-skills
-
-# Shared ~/.agents/skills folder: recognized by Codex, Cursor, OpenCode, Gemini CLI and Copilot
-python3 scripts/install.py --agent universal --scope user
-
-# Agent-specific directory
-python3 scripts/install.py --agent opencode --scope user
-
-# Install into another project
-python3 scripts/install.py --agent cursor --scope project --target /path/to/project
-
-# Install only selected skills
-python3 scripts/install.py --agent codex --only plain cross-domain-exploration
-
-# Preview, update or omit optional runtime payloads
-python3 scripts/install.py --agent universal --dry-run
-python3 scripts/install.py --agent universal --force
-python3 scripts/install.py --agent universal --no-runtime
+python3 scripts/install.py --agent universal
+python3 scripts/install.py --agent codex --only cross-domain-research
 ```
 
-The installer uses the Python standard library, so no pip packages are needed for installation. On Windows, use `py -3` or `python` if `python3` is unavailable.
+Use `--scope project` or an agent-specific location as needed. `--no-runtime` omits OptLoop's runtime payload. See [compatibility](docs/compatibility.md).
 
-| Agent | User directory | Project directory |
-|---|---|---|
-| Codex | `~/.agents/skills/` | `.agents/skills/` |
-| Cursor | `~/.cursor/skills/` | `.cursor/skills/` |
-| OpenCode | `~/.config/opencode/skills/` | `.opencode/skills/` |
-| Gemini CLI | `~/.gemini/skills/` | `.gemini/skills/` |
-| GitHub Copilot CLI | `~/.copilot/skills/` | `.github/skills/` |
-| Claude Code (portable skills) | `~/.claude/skills/` | `.claude/skills/` |
+## Migration
 
-See the [compatibility matrix](docs/compatibility.md) for limits and official documentation. For Claude Code's **full plugin behavior**, use the Marketplace rather than the portable-skill installer.
+The old IDs plain, cross-domain-exploration, req-collect, and fractal correspond to the first four skills above. The thinking plugin replaces plainkit, req-collector, and fractal. Refresh the marketplace and uninstall old plugins as appropriate to avoid retaining old hooks. Remove separately installed old skill directories manually; the installer does not delete old directories or personal state. OptLoop's implementation and installation ID are unchanged.
 
-## Repository structure
+## Structure and validation
 
-```text
-agent-skills/
-├── .claude-plugin/marketplace.json  # 4 Claude Code plugins
-├── plugins/                         # full original plugin packages
-│   ├── plainkit/ req-collector/ fractal/
-│   └── optloop/
-├── skills/                          # 5 standard, portable SKILL.md entries
-├── scripts/install.py               # Python cross-agent installer
-├── scripts/check_catalog.py         # structure/manifest validation
-├── tests/                            # installer tests
-├── catalog.yaml                     # machine-readable catalog
-├── categories/                       # ability categories
-├── docs/compatibility.md            # cross-agent support details
-├── SOURCES.md                        # provenance / licensing notes
-├── README.md                         # Chinese
-└── README.en.md                      # English
-```
-
-## Portability and enforcement boundaries
-
-The former `termcard` skill is now part of `plain`. After updating `plain`, users with a separately installed `termcard` may manually remove its old skill directory; keep their personal terminology notes.
-
-Three portable skills provide direct instructions and supporting files. The two complex ones use **portable workflow adapters**. For these, the installer also bundles the related complete native plugin under each installed skill's `_plugin/` directory by default; use `--no-runtime` to omit it.
-
-On non-Claude agents, hook-based enforcement, automatic command registration, native subagents and background worker lifecycle are **not automatically transferred**. You can invoke bundled scripts explicitly in an appropriate environment, but do not describe unexecuted checks as completed.
-
-`plain` aims to **explain** the unfamiliar using familiar concepts; `cross-domain-exploration` aims to **expand** the possible solution space by actively searching other domains. They intentionally remain separate.
-
-## Validation and source attribution
+Portable skills live in `skills/`. The thinking plugin mirrors the four Markdown-only skills; `plugins/optloop/` retains the complete runtime. References are optional. See [SOURCES.md](SOURCES.md) for attribution.
 
 ```bash
 python3 -m pip install "PyYAML>=6,<7"
@@ -112,6 +51,4 @@ python3 scripts/check_catalog.py
 python3 -m unittest discover -s tests -v
 ```
 
-CI checks Marketplace metadata, the five skill entries, bundled plugin assets and installer behavior. Passing these checks does **not** certify installation or native operation on every agent.
-
-See [SOURCES.md](SOURCES.md) for original repositories, copied scope, public/private provenance and licensing. Project-specific skills are intentionally left in their original projects, unchanged.
+Structural checks and installer tests do not establish model capability gains or runtime integration.
