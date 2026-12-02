@@ -1,136 +1,125 @@
 #!/usr/bin/env python3
-"""Validate local consolidated skills, plugin marketplace and source integrity."""
+"""Validate Shim's catalog, Agent Skills metadata and published mirrors."""
 from __future__ import annotations
+
 import json
 from pathlib import Path
+import re
 import sys
+
 import yaml
 
+from install import discover_skills, RUNTIME
+
 ROOT = Path(__file__).resolve().parents[1]
-THINKING = {
-    "explain-clearly", "cross-domain-research",
-    "clarify-requirements", "recursive-system-design",
-}
-EXPECTED = THINKING | {"optloop"}
-NATIVE = {**dict.fromkeys(THINKING, "thinking"), "optloop": "optloop"}
-DIRECT = {name: f"plugins/thinking/skills/{name}" for name in THINKING}
+SKILL_NAME = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 CATEGORIES = {"reasoning", "requirements", "engineering", "automation"}
-REQUIRED_RUNTIME = [
-    "plugins/optloop/scripts/optloop.py",
-    "plugins/optloop/bin/optloop",
-    "plugins/optloop/runtime/claude-home/CLAUDE.md",
-]
-errors = []
 
 
-def require(condition, detail):
-    if not condition:
-        errors.append(detail)
+def validate(root=ROOT):
+    errors = []
+
+    def require(condition, message):
+        if not condition:
+            errors.append(message)
+
+    catalog = yaml.safe_load((root / "catalog.yaml").read_text(encoding="utf-8"))
+    require(catalog.get("schema_version") == 1, "Unsupported catalog schema")
+    records = catalog.get("skills", [])
+    ids = [row["id"] for row in records]
+    require(len(ids) == len(set(ids)), "Duplicate skill IDs")
+    require(set(ids) == set(discover_skills(root)), "Catalog and skill directories differ")
+
+    market = json.loads((root / ".claude-plugin/marketplace.json").read_text(encoding="utf-8"))
+    require(market.get("name") == "shim", "Marketplace ID must be shim")
+    entries = market.get("plugins", [])
+    names = [entry["name"] for entry in entries]
+    require(len(names) == len(set(names)), "Duplicate plugin names")
+    require(set(names) == {Path(row["native_plugin_path"]).name for row in records},
+            "Catalog and marketplace plugins differ")
+    require(set(names) == {p.parent.parent.name for p in
+            (root / "plugins").glob("*/.claude-plugin/plugin.json")},
+            "Plugin directories and marketplace differ")
+    for entry in entries:
+        name = entry["name"]
+        require(entry.get("source") == f"./plugins/{name}", f"{name}: invalid source")
+        manifest = root / "plugins" / name / ".claude-plugin/plugin.json"
+        require(manifest.is_file(), f"{name}: missing plugin manifest")
+        if manifest.is_file():
+            require(json.loads(manifest.read_text(encoding="utf-8")).get("name") == name,
+                    f"{name}: manifest name mismatch")
+
+    thinking = set()
+    for row in records:
+        name = row["id"]
+        source = root / "skills" / name
+        require(len(name) <= 64 and SKILL_NAME.fullmatch(name), f"{name}: invalid skill name")
+        require(row.get("repository") == "marcas-G/shim", f"{name}: wrong repository")
+        require(row.get("category") in CATEGORIES, f"{name}: invalid category")
+        require(row.get("source_path") == f"skills/{name}/SKILL.md", f"{name}: invalid source")
+        require(bool(row.get("triggers")), f"{name}: no discovery triggers")
+        require(row.get("status") == "bundled-not-runtime-verified",
+                f"{name}: unsupported verification claim")
+        try:
+            body = (source / "SKILL.md").read_text(encoding="utf-8")
+            if not body.startswith("---\n"):
+                raise ValueError("missing YAML frontmatter")
+            _, header, instructions = body.split("---\n", 2)
+            front = yaml.safe_load(header)
+            require(front.get("name") == name, f"{name}: frontmatter name mismatch")
+            desc = front.get("description")
+            require(isinstance(desc, str) and 0 < len(desc) <= 1024,
+                    f"{name}: invalid description")
+            require(bool(instructions.strip()), f"{name}: empty instructions")
+        except (OSError, ValueError, AttributeError, yaml.YAMLError) as exc:
+            errors.append(f"{name}: invalid SKILL.md: {exc}")
+
+        if row["kind"] == "skill":
+            thinking.add(name)
+            require(row["native_plugin_path"] == "plugins/thinking", f"{name}: wrong plugin")
+            native = root / "plugins/thinking/skills" / name
+            portable_files = {p.relative_to(source): p for p in source.rglob("*") if p.is_file()}
+            native_files = {p.relative_to(native): p for p in native.rglob("*") if p.is_file()}
+            require(portable_files.keys() == native_files.keys(), f"{name}: mirror file list differs")
+            for rel, path in portable_files.items():
+                require(not path.is_symlink() and
+                        (path.suffix == ".md" or path.name == "LICENSE"),
+                        f"{name}: unexpected non-document asset {rel}")
+                if rel in native_files:
+                    require(path.read_bytes() == native_files[rel].read_bytes(),
+                            f"{name}: mirror content differs: {rel}")
+        elif row["kind"] == "plugin-suite":
+            require(name in RUNTIME, f"{name}: runtime missing from installer")
+            require(row["native_plugin_path"] == f"plugins/{RUNTIME.get(name)}",
+                    f"{name}: runtime path mismatch")
+        else:
+            errors.append(f"{name}: unknown skill kind")
+
+    require(set(ids) - thinking == set(RUNTIME), "Catalog and installer runtime map differ")
+    require(thinking == {p.parent.name for p in
+            (root / "plugins/thinking/skills").glob("*/SKILL.md")}, "Thinking skill set differs")
+    for path in (root / "plugins/thinking").rglob("*"):
+        if path.is_file():
+            rel = path.relative_to(root / "plugins/thinking")
+            require(not any(part in {"scripts", "hooks", "commands", "agents"} for part in rel.parts)
+                    and (path.suffix == ".md" or path.name in {"LICENSE", "plugin.json"}),
+                    f"Unexpected runtime asset: {rel}")
+    for path in ("plugins/optloop/scripts/optloop.py", "plugins/optloop/bin/optloop",
+                 "plugins/optloop/runtime/claude-home/CLAUDE.md"):
+        require((root / path).is_file(), f"Missing OptLoop asset: {path}")
+    for category in CATEGORIES:
+        require((root / "categories" / f"{category}.md").is_file(), f"Missing category {category}")
+    for path in ("README.md", "README.en.md", "SOURCES.md", "CONTRIBUTING.md",
+                 "docs/compatibility.md", "docs/evaluation.md"):
+        require((root / path).is_file(), f"Missing documentation: {path}")
+    return errors
 
 
-def load_frontmatter(path):
-    if not path.is_file():
-        require(False, f"Missing skill: {path.relative_to(ROOT)}")
-        return {}
-    text = path.read_text(encoding="utf-8")
-    if not text.startswith("---\n") or "\n---\n" not in text[4:]:
-        require(False, f"Invalid YAML frontmatter: {path.relative_to(ROOT)}")
-        return {}
-    return yaml.safe_load(text.split("---\n", 2)[1]) or {}
-
-
-catalog = yaml.safe_load((ROOT / "catalog.yaml").read_text(encoding="utf-8"))
-require(catalog.get("schema_version") == 1, "Unexpected schema version")
-records = catalog.get("skills", [])
-require(isinstance(records, list) and len(records) == 5, "Expected 5 catalog entries")
-found = set()
-for row in records:
-    if not isinstance(row, dict):
-        errors.append("Invalid catalog entry")
-        continue
-    name = row.get("id")
-    require(name in EXPECTED, f"Unexpected id {name}")
-    require(name not in found, f"Duplicate id {name}")
-    found.add(name)
-    if name not in NATIVE:
-        continue
-    require(row.get("category") in CATEGORIES, f"{name}: invalid category")
-    require(row.get("repository") == "marcas-G/agent-skills", f"{name}: wrong repository")
-    require(row.get("native_plugin_path") == "plugins/" + NATIVE[name], f"{name}: wrong native plugin")
-    require(row.get("source_path") == f"skills/{name}/SKILL.md", f"{name}: wrong source")
-    require(row.get("status") == "bundled-not-runtime-verified", f"{name}: unsupported status")
-    require(isinstance(row.get("triggers"), list) and bool(row["triggers"]), f"{name}: missing triggers")
-    front = load_frontmatter(ROOT / row.get("source_path", "missing"))
-    require(front.get("name") == name, f"{name}: frontmatter name mismatch")
-    require(isinstance(front.get("description"), str) and bool(front["description"]), f"{name}: missing description")
-
-require(found == EXPECTED, "Skill IDs missing from catalog")
-require({p.parent.name for p in (ROOT / "skills").glob("*/SKILL.md")} == EXPECTED,
-        "Portable skill directories do not match catalog")
-for old in ("plainkit", "req-collector", "fractal"):
-    require(not (ROOT / "plugins" / old).exists(), f"Legacy plugin still present: {old}")
-for path in (ROOT / "plugins/thinking").rglob("*"):
-    if path.is_file():
-        require(path.suffix not in {".py", ".sh", ".js", ".ts"} and not any(
-            part in {"hooks", "commands", "scripts", "agents"}
-            for part in path.relative_to(ROOT / "plugins/thinking").parts
-        ), f"Unexpected runtime asset in thinking: {path}")
-
-for category in CATEGORIES:
-    require((ROOT / "categories" / (category + ".md")).is_file(), f"Missing category {category}")
-for path in ("README.md", "README.en.md", "SOURCES.md", "scripts/install.py", "docs/compatibility.md"):
-    require((ROOT / path).is_file(), f"Missing document or installer {path}")
-
-marketplace = json.loads((ROOT / ".claude-plugin/marketplace.json").read_text(encoding="utf-8"))
-plugins = marketplace.get("plugins", [])
-require(marketplace.get("name") == "agent-skills", "Marketplace name mismatch")
-require(len(plugins) == 2, "Expected two native plugins")
-seen = set()
-for entry in plugins:
-    name, source = entry.get("name", ""), entry.get("source", "")
-    require(name not in seen, f"Duplicate marketplace plugin {name}")
-    seen.add(name)
-    require(source == "./plugins/" + name, f"{name}: invalid marketplace source path")
-    manifest_file = ROOT / "plugins" / name / ".claude-plugin/plugin.json"
-    require(manifest_file.is_file(), f"{name}: missing native manifest")
-    if manifest_file.is_file():
-        manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
-        require(manifest.get("name") == name, f"{name}: native manifest name mismatch")
-require(seen == set(NATIVE.values()), "Marketplace plugins do not match catalog")
-require({p.parent.parent.name for p in (ROOT / "plugins").glob("*/.claude-plugin/plugin.json")} == seen,
-        "Native plugin directories do not match marketplace")
-
-for name, original in DIRECT.items():
-    skill = ROOT / "skills" / name
-    src = ROOT / original
-    if src.is_dir():
-        for path in src.rglob("*"):
-            if path.is_file():
-                rel = path.relative_to(src)
-                copy = skill / rel
-                require(copy.is_file(), f"{name}: missing mirrored file {rel}")
-                if copy.is_file():
-                    require(copy.read_bytes() == path.read_bytes(),
-                            f"{name}: diverged original file {rel}")
-    else:
-        errors.append(f"{name}: missing original source {src}")
-
-require({p.parent.name for p in (ROOT / "plugins/thinking/skills").glob("*/SKILL.md")} == THINKING,
-        "Thinking plugin skill directories do not match catalog")
-for name in THINKING:
-    portable = ROOT / "skills" / name
-    native = ROOT / DIRECT[name]
-    require({p.relative_to(portable) for p in portable.rglob("*") if p.is_file()} ==
-            {p.relative_to(native) for p in native.rglob("*") if p.is_file()},
-            f"{name}: portable and native file lists differ")
-
-for path in REQUIRED_RUNTIME:
-    require((ROOT / path).is_file(), f"Missing native runtime asset: {path}")
-
-print(f"Catalog check: {len(records)} skills; {len(plugins)} native plugins; {len(CATEGORIES)} categories")
-if errors:
-    for message in errors:
-        print("FAIL:", message, file=sys.stderr)
-    raise SystemExit(1)
-print("PASS: structure, frontmatter, source mirrors and marketplace metadata")
-print("Note: this does not test actual agent installation, hook execution, or Docker.")
+if __name__ == "__main__":
+    failures = validate()
+    for failure in failures:
+        print("FAIL:", failure, file=sys.stderr)
+    if failures:
+        raise SystemExit(1)
+    print("PASS: catalog, metadata, Markdown-only thinking skills, mirrors and marketplace")
+    print("This is structural validation, not model-effect or runtime validation.")

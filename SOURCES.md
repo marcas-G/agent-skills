@@ -1,17 +1,17 @@
-# Origins, provenance and portability
+# Origins and licensing
 
-Shim adapts general-purpose skills previously consolidated on 2026-11-16. On 2026-12-02 the four thinking skills were separated from prescriptive workflows and bundled in the Markdown-only thinking plugin.
+Shim consolidates general-purpose ideas previously bundled on 2026-11-16. The four thinking skills were separated from enforced workflows on 2026-12-02.
 
-| Current skill | Original repository |
-|---|---|
-| explain-clearly | https://github.com/marcas-G/plainkit (plain and termcard) |
-| cross-domain-research | https://github.com/marcas-G/plainkit (cross-domain-exploration) |
-| clarify-requirements | https://github.com/marcas-G/req-collector |
-| recursive-system-design | https://github.com/marcas-G/fractal |
-| optloop | https://github.com/marcas-G/optloop (master; plugins/optloop/) |
+| Current skill | Historical origin | Preserved version in this repository |
+|---|---|---|
+| explain-clearly | plainkit (plain and termcard) | [Original consolidated plain](https://github.com/marcas-G/shim/blob/73533eefe98ebac4c69e95adf2c60aab2e1790cb/skills/plain/SKILL.md) |
+| cross-domain-research | plainkit (cross-domain-exploration) | [Original exploration](https://github.com/marcas-G/shim/blob/73533eefe98ebac4c69e95adf2c60aab2e1790cb/skills/cross-domain-exploration/SKILL.md) |
+| clarify-requirements | req-collector | [Original requirements guidance](https://github.com/marcas-G/shim/tree/3df3926c1f6d27107fdfd57a5ac056104058c005/skills/req-collect) |
+| recursive-system-design | fractal | [Original methodology and runtime](https://github.com/marcas-G/shim/tree/3df3926c1f6d27107fdfd57a5ac056104058c005/plugins/fractal) |
+| optloop | optloop | [Bundled original runtime](https://github.com/marcas-G/shim/tree/590d3e60aafc6837450432b7ff549337ad29ad8b/plugins/optloop) |
 
-Original plainkit and fractal MIT license notices are preserved with their adapted reference assets. Do not assume all components share a license. The req-collector material originates in a private repository previously included at the owner's request; no private project records are newly imported.
+Historical names are attribution, not current installation locations. Some original repositories no longer exist; the preserved commits provide local provenance. The original req-collector source was private and its generic instruction assets were previously included at the owner's request. No new private project material is imported.
 
-Original examples from plain and termcard, the cross-domain exploration toolbox and the requirements document template remain available as optional references. The original fractal P0–P8 method is summarized without gate enforcement. Original plugin implementations and removed skills remain in Git history and their independent repositories; no history rewrite or changes to independent repositories were made.
+Existing MIT license notices for plainkit and fractal remain in the corresponding skill references. No uniform repository-wide license has been selected. Check individual notices and rights before redistribution.
 
-The thinking plugin mirrors the portable Markdown and reference files. OptLoop retains the original runtime and portable adapter. Neither discovery nor structural validation proves runtime execution or capability improvement.
+The thinking plugin contains distribution mirrors of the portable skills. OptLoop retains the original runtime; its portable adapter points to the Shim marketplace.

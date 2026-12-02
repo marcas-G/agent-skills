@@ -1,5 +1,5 @@
 schema_version: 1
-catalog_version: '0.5.0'
+catalog_version: '0.6.0'
 updated_at: '2026-12-02'
 owner: marcas-G
 principles:
@@ -12,7 +12,7 @@ skills:
     kind: skill
     description: '在用户已有认知空间中重建知识和术语机制'
     triggers: ["说人话","讲本质","领域桥","术语解构"]
-    repository: marcas-G/agent-skills
+    repository: marcas-G/shim
     branch: main
     source_path: skills/explain-clearly/SKILL.md
     native_plugin_path: plugins/thinking
@@ -26,7 +26,7 @@ skills:
     kind: skill
     description: '调研其他领域真实解法，扩大可能性空间'
     triggers: ["跨领域类比","去其他领域找解法","换个思路"]
-    repository: marcas-G/agent-skills
+    repository: marcas-G/shim
     branch: main
     source_path: skills/cross-domain-research/SKILL.md
     native_plugin_path: plugins/thinking
@@ -40,7 +40,7 @@ skills:
     kind: skill
     description: '忠实理解用户意图，澄清歧义和矛盾'
     triggers: ["需求收集","澄清需求","requirement gathering"]
-    repository: marcas-G/agent-skills
+    repository: marcas-G/shim
     branch: main
     source_path: skills/clarify-requirements/SKILL.md
     native_plugin_path: plugins/thinking
@@ -54,7 +54,7 @@ skills:
     kind: skill
     description: '递归认识系统，保持整体与局部一致'
     triggers: ["系统工程","递归设计","系统分解"]
-    repository: marcas-G/agent-skills
+    repository: marcas-G/shim
     branch: main
     source_path: skills/recursive-system-design/SKILL.md
     native_plugin_path: plugins/thinking
@@ -68,7 +68,7 @@ skills:
     kind: plugin-suite
     description: 'Docker 隔离的持续优化监督器；保留控制入口和运行时内部技能'
     triggers: ['持续优化循环', 'optloop start', '启动自动优化']
-    repository: marcas-G/agent-skills
+    repository: marcas-G/shim
     branch: main
     source_path: skills/optloop/SKILL.md
     native_plugin_path: plugins/optloop
@@ -79,4 +79,4 @@ skills:
     status: bundled-not-runtime-verified
 notes:
   - '前四个 Skill 不依赖专用运行时、Hook 或状态文件'
-  - '原独立仓库与 Git 历史保持不变'
+  - '历史版本与来源见 SOURCES.md'

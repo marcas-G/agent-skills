@@ -1,13 +1,24 @@
-name: Validate marketplace and skills
+name: Validate Shim
 
 on:
   push:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: shim-validation-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   validate:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -15,7 +26,7 @@ jobs:
           python-version: "3.11"
       - name: Install validator dependency
         run: python -m pip install "PyYAML>=6,<7"
-      - name: Validate catalog, skill files and Marketplace
+      - name: Validate catalog and mirrors
         run: python scripts/check_catalog.py
       - name: Test cross-agent installer
         run: python -m unittest discover -s tests -v

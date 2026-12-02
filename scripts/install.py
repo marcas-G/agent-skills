@@ -1,20 +1,14 @@
 #!/usr/bin/env python3
-"""Install portable Agent Skills into local user or project folders.
-
-The native Claude Code Marketplace provides stronger plugin integration.
-This installer never activates hooks, downloads dependencies, or starts a loop.
-"""
+"""Install portable Shim skills without activating plugins or running their code."""
 from __future__ import annotations
+
 import argparse
 from pathlib import Path
 import shutil
 import sys
+import tempfile
 
-HERE = Path(__file__).resolve().parents[1]
-SKILLS = (
-    "explain-clearly", "cross-domain-research",
-    "clarify-requirements", "recursive-system-design", "optloop",
-)
+ROOT = Path(__file__).resolve().parents[1]
 RUNTIME = {"optloop": "optloop"}
 PROJECT_LOCATIONS = {
     "universal": ".agents/skills",
@@ -26,70 +20,96 @@ PROJECT_LOCATIONS = {
     "claude": ".claude/skills",
 }
 USER_LOCATIONS = {
-    "universal": ".agents/skills",
-    "codex": ".agents/skills",
-    "cursor": ".cursor/skills",
+    **PROJECT_LOCATIONS,
     "opencode": ".config/opencode/skills",
-    "gemini": ".gemini/skills",
     "copilot": ".copilot/skills",
-    "claude": ".claude/skills",
 }
 
 
+def discover_skills(root=ROOT):
+    return tuple(sorted(p.parent.name for p in (root / "skills").glob("*/SKILL.md")
+                        if p.is_file() and not p.parent.is_symlink()))
+
+
 def parse_args(argv=None):
-    p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--agent", choices=PROJECT_LOCATIONS, default="universal",
-                   help="Target skill discovery directory (default: universal .agents/skills)")
-    p.add_argument("--scope", choices=("user", "project"), default="user")
-    p.add_argument("--target", type=Path, help="Override home/project base directory")
-    p.add_argument("--only", nargs="+", choices=SKILLS, help="Install only selected skills")
-    p.add_argument("--no-runtime", action="store_true",
-                   help="Omit bundled executable plugin payloads for optloop")
-    p.add_argument("--force", action="store_true", help="Replace already installed skill directories")
-    p.add_argument("--dry-run", action="store_true", help="Print actions without writing files")
-    p.add_argument("--list", action="store_true", help="Print skill IDs and exit")
-    return p.parse_args(argv)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--agent", choices=PROJECT_LOCATIONS, default="universal")
+    parser.add_argument("--scope", choices=("user", "project"), default="user")
+    parser.add_argument("--target", type=Path, help="Override home/project base directory")
+    parser.add_argument("--only", nargs="+", choices=discover_skills(),
+                        help="Install only selected skills (default: all)")
+    parser.add_argument("--no-runtime", action="store_true",
+                        help="Omit the OptLoop runtime payload")
+    parser.add_argument("--force", action="store_true",
+                        help="Replace selected existing skill directories")
+    parser.add_argument("--dry-run", action="store_true", help="Preview without writing")
+    parser.add_argument("--list", action="store_true", help="Print available skill IDs")
+    return parser.parse_args(argv)
+
+
+def preflight(skill_root, chosen, args):
+    errors = []
+    for name in chosen:
+        source = ROOT / "skills" / name
+        destination = skill_root / name
+        if not (source / "SKILL.md").is_file():
+            errors.append(f"MISSING SOURCE: {source}")
+        if destination.is_symlink() or (destination.exists() and not destination.is_dir()):
+            errors.append(f"UNSAFE TARGET: {destination}")
+        elif destination.exists() and not args.force:
+            errors.append(f"EXISTS: {destination} (use --force to replace)")
+        if destination.resolve() == source.resolve() or source.resolve() in destination.resolve().parents:
+            errors.append(f"TARGET OVERLAPS SOURCE: {destination}")
+        if name in RUNTIME and not args.no_runtime:
+            payload = ROOT / "plugins" / RUNTIME[name]
+            if not (payload / ".claude-plugin/plugin.json").is_file():
+                errors.append(f"MISSING RUNTIME: {payload}")
+    return errors
+
+
+def install_one(skill_root, name, no_runtime):
+    """Stage a complete copy before replacing a skill; restore on rename failure."""
+    destination = skill_root / name
+    with tempfile.TemporaryDirectory(prefix=".shim-", dir=skill_root) as work:
+        stage = Path(work) / "new"
+        backup = Path(work) / "previous"
+        shutil.copytree(ROOT / "skills" / name, stage)
+        if name in RUNTIME and not no_runtime:
+            shutil.copytree(ROOT / "plugins" / RUNTIME[name], stage / "_plugin")
+        if destination.exists():
+            destination.rename(backup)
+        try:
+            stage.rename(destination)
+        except OSError:
+            if backup.exists():
+                backup.rename(destination)
+            raise
 
 
 def install(args):
     if args.list:
-        print("\n".join(SKILLS))
+        print("\n".join(discover_skills()))
         return 0
-    root = (args.target if args.target else (Path.home() if args.scope == "user" else Path.cwd())).expanduser().resolve()
-    rel = USER_LOCATIONS[args.agent] if args.scope == "user" else PROJECT_LOCATIONS[args.agent]
-    skill_root = root / rel
-    chosen = args.only or SKILLS
-    errors = []
-    for name in chosen:
-        source = HERE / "skills" / name
-        destination = skill_root / name
-        if not (source / "SKILL.md").is_file():
-            errors.append(f"MISSING SOURCE: {source}")
-            continue
-        if destination.exists() and not args.force:
-            errors.append(f"EXISTS: {destination} (use --force to replace)")
-            continue
-        print(f"{'PLAN' if args.dry_run else 'INSTALL'} {name} -> {destination}")
-        if args.dry_run:
-            continue
-        if destination.exists():
-            if destination.is_symlink() or not destination.is_dir():
-                errors.append(f"UNSAFE TARGET: {destination}")
-                continue
-            shutil.rmtree(destination)
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copytree(source, destination)
-        if not args.no_runtime and name in RUNTIME:
-            payload = HERE / "plugins" / RUNTIME[name]
-            if not (payload / ".claude-plugin" / "plugin.json").is_file():
-                errors.append(f"MISSING RUNTIME: {payload}")
-                continue
-            shutil.copytree(payload, destination / "_plugin")
-    for error in errors:
-        print(error, file=sys.stderr)
+    root = args.target or (Path.home() if args.scope == "user" else Path.cwd())
+    locations = USER_LOCATIONS if args.scope == "user" else PROJECT_LOCATIONS
+    skill_root = root.expanduser().resolve() / locations[args.agent]
+    chosen = tuple(dict.fromkeys(args.only or discover_skills()))
+    errors = preflight(skill_root, chosen, args)
     if errors:
+        print("\n".join(errors), file=sys.stderr)
         return 1
-    print(f"OK: {len(chosen)} portable skill(s). Native hooks/commands are not installed.")
+    for name in chosen:
+        print(f"{'PLAN' if args.dry_run else 'INSTALL'} {name} -> {skill_root / name}")
+    if args.dry_run:
+        return 0
+    try:
+        skill_root.mkdir(parents=True, exist_ok=True)
+        for name in chosen:
+            install_one(skill_root, name, args.no_runtime)
+    except OSError as exc:
+        print(f"INSTALL FAILED: {exc}", file=sys.stderr)
+        return 1
+    print(f"OK: {len(chosen)} portable skill(s). Native plugins are not activated.")
     return 0
 
 

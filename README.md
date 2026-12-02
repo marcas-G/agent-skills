@@ -21,9 +21,9 @@ Shim 为 Agent 提供微小而关键的思想补充：不替 Agent 规定执行�
 Claude Code：
 
 ```text
-/plugin marketplace add marcas-G/agent-skills
-/plugin install thinking@agent-skills
-/plugin install optloop@agent-skills
+/plugin marketplace add marcas-G/shim
+/plugin install thinking@shim
+/plugin install optloop@shim
 ```
 
 thinking 包含四个彼此独立的思想型 Skill。optloop 可按需单独安装。
@@ -31,8 +31,8 @@ thinking 包含四个彼此独立的思想型 Skill。optloop 可按需单独安
 Codex、Cursor、OpenCode、Gemini CLI、Copilot 等：
 
 ```bash
-git clone https://github.com/marcas-G/agent-skills.git
-cd agent-skills
+git clone https://github.com/marcas-G/shim.git
+cd shim
 python3 scripts/install.py --agent universal
 python3 scripts/install.py --agent codex --only cross-domain-research
 ```
@@ -41,7 +41,7 @@ python3 scripts/install.py --agent codex --only cross-domain-research
 
 ## 升级
 
-旧 ID plain、cross-domain-exploration、req-collect、fractal 分别对应上表前四个新 ID。原 plainkit、req-collector、fractal Claude 插件已由 thinking 替代；更新 Marketplace 后可按需卸载旧插件再安装 thinking，避免旧 Hook 生效。此前单独安装的旧 Skill 目录需要用户自行清理，安装器不会自动删除个人数据或旧目录。optloop 的实现和安装 ID 不变。
+旧 ID plain、cross-domain-exploration、req-collect、fractal 分别对应上表前四个新 ID。原 plainkit、req-collector、fractal Claude 插件已由 thinking 替代；Marketplace 已更名为 `shim`。若曾安装旧版，先在 Claude Code 中卸载旧插件（包括旧 `optloop@agent-skills`，如已安装）、移除旧 Marketplace，再添加 `marcas-G/shim`。不要同时启用新旧插件。此前单独安装的旧 Skill 目录需要用户自行清理，安装器不会自动删除个人数据或旧目录。optloop 的运行时实现不变，新 Marketplace 安装 ID 为 `optloop@shim`。
 
 ## 结构
 
@@ -53,7 +53,7 @@ catalog.yaml                # 能力注册表
 scripts/                    # 安装与仓库结构验证
 ```
 
-每个思想型 Skill 的 references/ 都是可选阅读，不是强制工作流。来源见 [SOURCES.md](SOURCES.md)。
+每个思想型 Skill 的 references/ 都是可选阅读，不是强制工作流。以 skills/ 为主源，Claude 插件中的副本为发布镜像。来源见 [SOURCES.md](SOURCES.md)，维护规范见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
 ## 验证
 
@@ -63,4 +63,4 @@ python3 scripts/check_catalog.py
 python3 -m unittest discover -s tests -v
 ```
 
-结构验证与安装器测试不代表模型能力增益或 optloop 实际运行已验证。
+结构验证与安装器测试不代表模型能力增益或 optloop 实际运行已验证。参见[能力评估方法](docs/evaluation.md)。

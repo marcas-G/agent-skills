@@ -38,6 +38,35 @@ class InstallerTests(unittest.TestCase):
         })
         self.assertEqual(len(r.stdout.splitlines()), 5)
 
+    def test_preflight_prevents_partial_install(self):
+        with tempfile.TemporaryDirectory() as temp:
+            dst = Path(temp) / ".agents" / "skills" / "optloop"
+            dst.mkdir(parents=True)
+            sentinel = dst / "keep.txt"
+            sentinel.write_text("keep", encoding="utf-8")
+            r = self.run_cli("--target", temp, "--only", "explain-clearly", "optloop")
+            self.assertNotEqual(r.returncode, 0)
+            self.assertFalse((dst.parent / "explain-clearly").exists())
+            self.assertEqual(sentinel.read_text(encoding="utf-8"), "keep")
+
+    def test_no_runtime_and_duplicate_selection(self):
+        with tempfile.TemporaryDirectory() as temp:
+            r = self.run_cli("--target", temp, "--only", "optloop", "optloop",
+                             "--no-runtime")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            dst = Path(temp) / ".agents" / "skills" / "optloop"
+            self.assertTrue((dst / "SKILL.md").is_file())
+            self.assertFalse((dst / "_plugin").exists())
+
+    def test_force_refuses_file_target(self):
+        with tempfile.TemporaryDirectory() as temp:
+            dst = Path(temp) / ".agents" / "skills" / "explain-clearly"
+            dst.parent.mkdir(parents=True)
+            dst.write_text("keep", encoding="utf-8")
+            r = self.run_cli("--target", temp, "--only", "explain-clearly", "--force")
+            self.assertNotEqual(r.returncode, 0)
+            self.assertEqual(dst.read_text(encoding="utf-8"), "keep")
+
     def test_dry_run_never_writes(self):
         with tempfile.TemporaryDirectory() as temp:
             r = self.run_cli("--agent", "gemini", "--scope", "user",
