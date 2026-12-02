@@ -18,7 +18,9 @@ case "$DOCKERFILE_PATH" in
   *) DOCKERFILE_PATH="$PROJECT_DIR/$DOCKERFILE_PATH" ;;
 esac
 [ -f "$DOCKERFILE_PATH" ] || fail "Dockerfile not found: $DOCKERFILE_PATH"
-BASE_IMAGE="${OPTLOOP_BASE_IMAGE:-node:20-bookworm-slim}"
+BASE_IMAGE="${OPTLOOP_BASE_IMAGE:-node:22-bookworm-slim}"
+AGENT="${OPTLOOP_AGENT:-claude}"
+case "$AGENT" in claude|codex|gemini|opencode) ;; *) fail "Unknown agent $AGENT";; esac
 NPM_REGISTRY="${OPTLOOP_NPM_REGISTRY:-}"
 BUILD_CONTEXT="$PLUGIN_ROOT/docker"
 if [ -n "${OPTLOOP_DOCKERFILE_PATH:-}" ]; then
@@ -34,8 +36,9 @@ DIGEST="${DIGEST%% *}"
 if docker image inspect "$IMAGE_TAG" >/dev/null 2>&1; then
   old_digest="$(docker image inspect -f '{{ index .Config.Labels "optloop.dockerfile_sha" }}' "$IMAGE_TAG")"
   old_base="$(docker image inspect -f '{{ index .Config.Labels "optloop.base_image" }}' "$IMAGE_TAG")"
+  old_agent="$(docker image inspect -f '{{ index .Config.Labels "optloop.agent" }}' "$IMAGE_TAG")"
   old_registry="$(docker image inspect -f '{{ index .Config.Labels "optloop.npm_registry" }}' "$IMAGE_TAG")"
-  if [ "${OPTLOOP_REBUILD_IMAGE:-0}" != 1 ] && [ "${OPTLOOP_BUILD_NO_CACHE:-0}" != 1 ] && [ -z "${OPTLOOP_DOCKERFILE_PATH:-}" ] && [ "$old_digest" = "$DIGEST" ] && [ "$old_base" = "$BASE_IMAGE" ] && [ "$old_registry" = "$NPM_REGISTRY" ]; then
+  if [ "${OPTLOOP_REBUILD_IMAGE:-0}" != 1 ] && [ "${OPTLOOP_BUILD_NO_CACHE:-0}" != 1 ] && [ -z "${OPTLOOP_DOCKERFILE_PATH:-}" ] && [ "$old_digest" = "$DIGEST" ] && [ "$old_base" = "$BASE_IMAGE" ] && [ "$old_registry" = "$NPM_REGISTRY" ] && [ "$old_agent" = "$AGENT" ]; then
     info "Using existing image $IMAGE_TAG"
     exit 0
   fi
@@ -45,9 +48,11 @@ retries="${OPTLOOP_BUILD_RETRIES:-3}"
 case "$retries" in ''|*[!0-9]*) fail "Invalid build retry count";; esac
 [ "$retries" -ge 1 ] && [ "$retries" -le 10 ] || fail "Build retries must be between 1 and 10"
 args=(docker build -f "$DOCKERFILE_PATH"
+  --label "optloop.agent=$AGENT"
   --label "optloop.dockerfile_sha=$DIGEST"
   --label "optloop.base_image=$BASE_IMAGE"
   --label "optloop.npm_registry=$NPM_REGISTRY"
+  --build-arg "OPTLOOP_AGENT=$AGENT"
   --build-arg "OPTLOOP_BASE_IMAGE=$BASE_IMAGE"
   --build-arg "OPTLOOP_NPM_REGISTRY=$NPM_REGISTRY"
   -t "$IMAGE_TAG")
@@ -60,7 +65,7 @@ for ((attempt=1; attempt<=retries; attempt++)); do
   if "${args[@]}"; then exit 0; fi
   if [ "$attempt" -lt "$retries" ]; then sleep 2; fi
 done
-if [ "${OPTLOOP_ALLOW_STALE_IMAGE_ON_BUILD_FAIL:-0}" = 1 ] && docker image inspect "$IMAGE_TAG" >/dev/null 2>&1; then
+if [ "${OPTLOOP_ALLOW_STALE_IMAGE_ON_BUILD_FAIL:-0}" = 1 ] && docker image inspect "$IMAGE_TAG" >/dev/null 2>&1 && [ "$(docker image inspect -f '{{ index .Config.Labels "optloop.agent" }}' "$IMAGE_TAG")" = "$AGENT" ]; then
   info "WARNING: explicitly allowed reuse of stale image after failed build"
   exit 0
 fi

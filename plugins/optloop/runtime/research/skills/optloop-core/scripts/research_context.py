@@ -100,7 +100,7 @@ def pause_requested(root: Path) -> bool:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--root", type=Path, default=Path(os.environ.get("CLAUDE_PROJECT_DIR") or Path.cwd()))
+    parser.add_argument("--root", type=Path, default=Path((os.environ.get("OPTLOOP_PROJECT_DIR") or os.environ.get("CLAUDE_PROJECT_DIR")) or Path.cwd()))
     parser.add_argument("--limit", type=int, default=6)
     parser.add_argument("--query", default="")
     parser.add_argument("--pause-check", action="store_true", help="Exit 0 only if durable pause is explicitly requested")

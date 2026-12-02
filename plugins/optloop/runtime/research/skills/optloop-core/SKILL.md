@@ -11,7 +11,7 @@ The runtime state schema and existing phases are a vocabulary for observability,
 
 ## Optional tools
 
-Tools are under the installed skill's `scripts/` directory (normally `$HOME/.claude/skills/optloop-core/scripts/`):
+Tools are under the installed skill's `scripts/` directory (normally `$HOME/.optloop/skills/optloop-core/scripts/`):
 
 - `ensure_runtime_layout.py`: initialize missing runtime layout without discarding existing state.
 - `render_runtime_status.py`: inspect current durable state.

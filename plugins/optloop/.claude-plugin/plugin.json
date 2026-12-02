@@ -1,6 +1,6 @@
 {
   "name": "optloop",
-  "version": "0.3.0",
-  "description": "Lean outer supervisor for isolated non-bare Claude runtime hosting.",
+  "version": "0.5.0",
+  "description": "Autonomous optimization harness with interchangeable agent CLI runtimes.",
   "entrypoint": "bin/optloop"
 }

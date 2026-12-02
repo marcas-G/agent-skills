@@ -20,6 +20,8 @@ variable references.
 
 If the user specifies an optimization goal or constraints, first persist them with `bash <installed-plugin-root>/bin/optloop goal '<user objective>'`, passing the actual user intent as one safely shell-quoted argument. Do not invent constraints or silently replace an existing goal. If setting the goal fails, report the error rather than launching with a different goal.
 
+If the user explicitly selects a runtime, first call the installed CLI with `agent claude|codex|gemini|opencode` using the selected name (while the supervisor is stopped). Do not change the platform silently.
+
 ## Rules
 
 - Do not impose a benchmark or method on the worker before launch.

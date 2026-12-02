@@ -7,7 +7,7 @@ from pathlib import Path
 
 
 def detect_repo_root() -> Path:
-    env_root = os.environ.get("CLAUDE_PROJECT_DIR")
+    env_root = (os.environ.get("OPTLOOP_PROJECT_DIR") or os.environ.get("CLAUDE_PROJECT_DIR"))
     if env_root:
         return Path(env_root).resolve()
     return Path.cwd().resolve()
