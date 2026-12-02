@@ -1,0 +1,71 @@
+name: Validate Shim
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shim-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m pip install "PyYAML>=6,<7"
+      - name: Check skill metadata and marketplace references
+        run: |
+          python - <<'PY'
+          import json
+          import re
+          from pathlib import Path
+          import yaml
+
+          root = Path(".")
+          skills = {p.parent.name: p for p in root.glob("skills/*/SKILL.md")}
+          assert skills, "No standalone skills"
+          assert "optloop" not in skills, "OptLoop belongs only under plugins/"
+          assert {p.name for p in Path("skills").iterdir() if p.is_dir()} == set(skills)
+          for name, path in skills.items():
+              assert len(name) <= 64 and re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", name), name
+              raw = path.read_text(encoding="utf-8")
+              assert raw.startswith("---\n"), path
+              _, header, body = raw.split("---\n", 2)
+              metadata = yaml.safe_load(header)
+              assert metadata["name"] == name, path
+              desc = metadata["description"]
+              assert isinstance(desc, str) and 0 < len(desc) <= 1024, path
+              assert body.strip(), path
+              for asset in path.parent.rglob("*"):
+                  assert not asset.is_symlink(), asset
+                  if asset.is_file():
+                      assert asset.suffix == ".md" or asset.name == "LICENSE", asset
+
+          market = json.loads(Path(".claude-plugin/marketplace.json").read_text(encoding="utf-8"))
+          assert market["name"] == "shim"
+          entries = {entry["name"]: entry for entry in market["plugins"]}
+          assert len(entries) == len(market["plugins"])
+          thinking = entries.pop("thinking")
+          assert thinking["source"] == "./" and thinking["strict"] is False
+          refs = thinking["skills"]
+          assert len(refs) == len(set(refs))
+          assert set(refs) == {f"./skills/{name}" for name in skills}
+          assert not Path(".claude-plugin/plugin.json").exists(), "Unexpected root plugin manifest"
+          assert set(entries) == {p.parent.parent.name for p in Path("plugins").glob("*/.claude-plugin/plugin.json")}
+          for name, entry in entries.items():
+              assert entry["source"] == f"./plugins/{name}"
+              manifest = json.loads((Path(entry["source"]) / ".claude-plugin/plugin.json").read_text(encoding="utf-8"))
+              assert manifest["name"] == name
+          for path in ("README.md", "README.zh-CN.md", "AGENTS.md", "plugins/optloop/README.md",
+                       "plugins/optloop/bin/optloop", "plugins/optloop/scripts/optloop.py"):
+              assert Path(path).is_file(), path
+          print("PASS: standalone skills and marketplace structure")
+          PY

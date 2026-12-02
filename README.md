@@ -1,66 +1,75 @@
 # Shim
 
-[English](README.en.md)
+[简体中文](README.zh-CN.md)
 
 **Small additions. Essential capabilities.**
 
-Shim 为 Agent 提供微小而关键的思想补充：不替 Agent 规定执行程序，而是改变它认识问题的方式。
+Shim is a collection of agent skills and plugins that address recurring limitations in agent behavior. The thinking skills offer perspectives and judgment principles rather than prescribed workflows.
 
-| Skill | 思想 |
+## Skills
+
+| Skill | When it helps |
 |---|---|
-| [explain-clearly](skills/explain-clearly/SKILL.md) | 认知适配与术语解构 |
-| [cross-domain-research](skills/cross-domain-research/SKILL.md) | 跨领域调研，扩大可能性空间 |
-| [clarify-requirements](skills/clarify-requirements/SKILL.md) | 理解真实意图，保留歧义与未决 |
-| [recursive-system-design](skills/recursive-system-design/SKILL.md) | 递归系统观与整体局部一致性 |
-| [optloop](skills/optloop/SKILL.md) | Docker 隔离的持续优化运行时 |
+| [explain-clearly](skills/explain-clearly/SKILL.md) | An explanation is technically correct but does not connect to the reader's existing knowledge. |
+| [cross-domain-research](skills/cross-domain-research/SKILL.md) | Research is stuck within the original domain or converges too early. |
+| [clarify-requirements](skills/clarify-requirements/SKILL.md) | User intent is ambiguous, conflicting, or silently replaced by assumptions. |
+| [recursive-system-design](skills/recursive-system-design/SKILL.md) | A complex system needs decomposition without losing consistency between the whole and its parts. |
 
-前四个 Skill 只有核心思想、判断原则及可选参考资料，不依赖脚本、Hook、状态机或固定文档格式。Agent 自主决定如何应用。optloop 是需要真实运行时的例外。
+Each skill is self-contained. Its `SKILL.md` describes the core idea; `references/` contains optional background and examples. No dedicated runtime, hooks or state machine is required.
 
-## 安装
+## Plugins
 
-Claude Code：
+| Plugin | Purpose |
+|---|---|
+| [OptLoop](plugins/optloop/README.md) | A Docker-isolated supervisor for iterative optimization, measurement and rollback. It contains its own skills, scripts and runtime. |
+
+## Install
+
+For agents supporting [Agent Skills](https://agentskills.io/specification), use the [skills CLI](https://github.com/vercel-labs/skills) to install a selected skill:
+
+```sh
+npx skills add marcas-G/shim --skill cross-domain-research
+```
+
+Or select all four standalone skills explicitly:
+
+```sh
+npx skills add marcas-G/shim --skill explain-clearly --skill cross-domain-research --skill clarify-requirements --skill recursive-system-design
+```
+
+You can also copy a selected directory from `skills/` into your agent's skill directory. Preserve its reference files.
+
+### Claude Code
+
+Run these commands inside Claude Code:
 
 ```text
 /plugin marketplace add marcas-G/shim
 /plugin install thinking@shim
+```
+
+The thinking entry references the four standalone skill directories directly; it is a distribution group, not another implementation.
+
+OptLoop is installed separately:
+
+```text
 /plugin install optloop@shim
 ```
 
-thinking 包含四个彼此独立的思想型 Skill。optloop 可按需单独安装。
+See [OptLoop's README](plugins/optloop/README.md) for its prerequisites and runtime instructions. Installing a standalone skill does not install or start OptLoop.
 
-Codex、Cursor、OpenCode、Gemini CLI、Copilot 等：
+### Migration
 
-```bash
-git clone https://github.com/marcas-G/shim.git
-cd shim
-python3 scripts/install.py --agent universal
-python3 scripts/install.py --agent codex --only cross-domain-research
-```
+If you installed an earlier version, remove the old `agent-skills` marketplace and its plugins before adding `shim`. Refresh `shim` if already installed. Remove obsolete standalone copies (plain, cross-domain-exploration, req-collect, fractal, optloop) manually when appropriate; preserve any personal data. The custom Python installer is retired in favor of standard skill installation.
 
-也可以选择 `--scope project`、`--agent opencode` 等。使用 `--no-runtime` 时不复制 optloop 的运行包。[兼容性说明](docs/compatibility.md)。
-
-## 升级
-
-旧 ID plain、cross-domain-exploration、req-collect、fractal 分别对应上表前四个新 ID。原 plainkit、req-collector、fractal Claude 插件已由 thinking 替代；Marketplace 已更名为 `shim`。若曾安装旧版，先在 Claude Code 中卸载旧插件（包括旧 `optloop@agent-skills`，如已安装）、移除旧 Marketplace，再添加 `marcas-G/shim`。不要同时启用新旧插件。此前单独安装的旧 Skill 目录需要用户自行清理，安装器不会自动删除个人数据或旧目录。optloop 的运行时实现不变，新 Marketplace 安装 ID 为 `optloop@shim`。
-
-## 结构
+## Repository
 
 ```text
-skills/                     # 五个通用 Skill
-plugins/thinking/           # 四个思想型 Skill 的 Claude 镜像
-plugins/optloop/            # 完整优化运行时
-catalog.yaml                # 能力注册表
-scripts/                    # 安装与仓库结构验证
+skills/                   # Standalone thinking skills
+plugins/optloop/          # Self-contained plugin
+.claude-plugin/           # Claude marketplace
+.github/                  # Repository validation
+AGENTS.md                 # Maintenance principles
 ```
 
-每个思想型 Skill 的 references/ 都是可选阅读，不是强制工作流。以 skills/ 为主源，Claude 插件中的副本为发布镜像。来源见 [SOURCES.md](SOURCES.md)，维护规范见 [CONTRIBUTING.md](CONTRIBUTING.md)。
-
-## 验证
-
-```bash
-python3 -m pip install "PyYAML>=6,<7"
-python3 scripts/check_catalog.py
-python3 -m unittest discover -s tests -v
-```
-
-结构验证与安装器测试不代表模型能力增益或 optloop 实际运行已验证。参见[能力评估方法](docs/evaluation.md)。
+CI checks structure and metadata, not capability gains or runtime integration. See [AGENTS.md](AGENTS.md) for maintenance and evaluation principles. Existing component license notices remain in their respective directories; there is no blanket repository-wide license yet.
