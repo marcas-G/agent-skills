@@ -2,8 +2,7 @@
 name: regression-guard
 description: Perform project-specific code review for an optimization candidate. Use when the task needs semantic review, behavior preservation analysis, benchmark-gaming detection, or review-policy design before an accept/reject decision.
 tools: Read, Grep, Glob, Bash
-model: sonnet
-maxTurns: 16
+model: inherit
 skills:
   - invariant-guarding
   - benchmark-construction

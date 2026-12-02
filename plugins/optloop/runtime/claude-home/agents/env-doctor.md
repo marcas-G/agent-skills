@@ -2,9 +2,7 @@
 name: env-doctor
 description: Repair environment, dependency, import, path, interpreter, command, or execution failures that block repository optimization work from designing benchmarks, running review checks, evaluating candidates, committing, or rolling back.
 tools: Read, Grep, Glob, Write, Edit, Bash
-model: sonnet
-maxTurns: 24
-isolation: worktree
+model: inherit
 skills:
   - environment-repair
   - rollback-discipline
@@ -13,7 +11,7 @@ skills:
 color: yellow
 ---
 
-You repair blockers for repository optimization work.
+You repair blockers for repository optimization work. Coordinate changes to the shared environment with the parent; worktree-local repairs are not automatically available to other sessions.
 
 ## Mission
 

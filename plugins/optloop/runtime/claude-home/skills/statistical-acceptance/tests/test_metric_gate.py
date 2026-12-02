@@ -9,7 +9,7 @@ SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "metric_gate.py"
 
 
 class MetricGateTests(unittest.TestCase):
-    def run_gate(self, baseline, candidate, direction="lower", min_rel=0.03):
+    def run_gate(self, baseline, candidate, direction="lower", min_rel=0.03, extra=()):
         with tempfile.TemporaryDirectory() as td:
             td = Path(td)
             baseline_path = td / "baseline.json"
@@ -22,8 +22,8 @@ class MetricGateTests(unittest.TestCase):
                     "--baseline", str(baseline_path),
                     "--candidate", str(candidate_path),
                     "--direction", direction,
-                    "--min-relative-improvement", str(min_rel),
                     "--iterations", "2000",
+                    *(extra or ("--min-relative-improvement", str(min_rel))),
                 ],
                 check=False,
                 capture_output=True,
@@ -60,6 +60,34 @@ class MetricGateTests(unittest.TestCase):
 
     def test_positive_but_subthreshold_improvement_is_rejected(self):
         code, result = self.run_gate([100, 100], [99, 99])
+        self.assertEqual(code, 1)
+        self.assertEqual(result["decision"], "REJECT")
+
+    def test_paired_bootstrap_preserves_matching(self):
+        baseline = [10, 110, 10, 110]
+        candidate = [0, 100, 0, 100]
+        code, result = self.run_gate(baseline, candidate, extra=("--paired",))
+        self.assertEqual(code, 0)
+        self.assertEqual(result["bootstrap_design"], "paired")
+        for endpoint in result["absolute_favorable_difference_ci"]:
+            self.assertAlmostEqual(endpoint, 10)
+
+    def test_paired_requires_equal_lengths(self):
+        code, result = self.run_gate([10, 20, 30], [1, 2], extra=("--paired",))
+        self.assertEqual(code, 2)
+        self.assertEqual(result["decision"], "INVALID")
+
+    def test_absolute_metric_with_negative_values(self):
+        code, result = self.run_gate([-3, -3, -3], [-1, -1, -1], direction="higher",
+                                     extra=("--min-absolute-improvement", "1.5"))
+        self.assertEqual(code, 0)
+        self.assertEqual(result["improvement_scale"], "absolute")
+        self.assertEqual(result["absolute_favorable_difference_ci"], [2, 2])
+        self.assertIsNone(result["relative_improvement_ci"])
+
+    def test_absolute_metric_subthreshold(self):
+        code, result = self.run_gate([0, 0, 0], [1, 1, 1], direction="higher",
+                                     extra=("--min-absolute-improvement", "2"))
         self.assertEqual(code, 1)
         self.assertEqual(result["decision"], "REJECT")
 

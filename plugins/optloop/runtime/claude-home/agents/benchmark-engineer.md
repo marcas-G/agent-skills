@@ -2,9 +2,7 @@
 name: benchmark-engineer
 description: Design or repair the repository-specific measurement strategy for optimization work. Use when benchmarks, metrics, workloads, correctness checks, review policy, or durable manifests are missing, broken, unstable, or not representative.
 tools: Read, Grep, Glob, Write, Edit, Bash
-model: sonnet
-maxTurns: 30
-isolation: worktree
+model: inherit
 skills:
   - benchmark-construction
   - environment-repair
@@ -14,7 +12,7 @@ skills:
 color: cyan
 ---
 
-Choose metrics, workloads, and review methods from the repository itself.
+Choose metrics, workloads, and review methods from the operator objective and repository evidence. Coordinate writes to shared benchmark definitions through the parent; do not run concurrent repairs of the same files.
 
 ## Mission
 

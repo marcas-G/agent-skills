@@ -2,8 +2,7 @@
 name: stats-judge
 description: Judge benchmark evidence for repository optimization work. Use when samples or other measurements have been collected and a project-appropriate accept, reject, rerun, or blocked recommendation is needed.
 tools: Read, Bash
-model: sonnet
-maxTurns: 14
+model: inherit
 skills:
   - statistical-acceptance
   - evidence-logging

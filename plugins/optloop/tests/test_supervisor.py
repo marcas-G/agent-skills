@@ -15,6 +15,39 @@ from supervisor_support import atomic_json, repository_lock, lock_is_held, tail_
 
 
 class SupervisorTests(unittest.TestCase):
+    def test_goal_persists_and_preserves_custom_prompt(self):
+        with tempfile.TemporaryDirectory() as root:
+            repo = Path(root)
+            subprocess.run(["git", "init", "-q", str(repo)], check=True)
+            optloop.cmd_goal(repo, "Reduce p95 latency without changing output semantics.")
+            cfg = optloop.load_config(repo)
+            cfg["execution"]["claude_prompt"] = "Measure the import path."
+            prompt = optloop.claude_prompt_text(cfg)
+            self.assertIn("Reduce p95 latency", prompt)
+            self.assertIn("Measure the import path.", prompt)
+            self.assertIn("durable state", prompt)
+            with repository_lock(optloop.state_paths(repo)["runner_lock"]):
+                with self.assertRaises(SupervisorBusy):
+                    optloop.cmd_goal(repo, "Different goal")
+            self.assertIn("Reduce p95 latency", optloop.load_config(repo)["research"]["objective"])
+
+    def test_resume_preserves_research_evidence(self):
+        with tempfile.TemporaryDirectory() as root:
+            repo = Path(root)
+            state = repo / ".optloop-runtime" / "state.json"
+            atomic_json(state, {"stop_requested": True, "accepted_count": 7, "next_action": "review blocker"})
+            optloop.cmd_resume(repo)
+            self.assertEqual(json.loads(state.read_text()), {"stop_requested": False,
+                            "accepted_count": 7, "next_action": "review blocker"})
+
+    def test_pause_status_is_distinct_from_worker_failure(self):
+        self.assertEqual(optloop.resolve_worker_state_from_logs("alive", [
+            "[t] cycle_start container=a", "[t] research_paused container=a"]), "research_paused")
+        self.assertEqual(optloop.resolve_worker_state_from_logs("alive", [
+            "[t] research_paused container=a", "[t] cycle_start container=a"]), "alive")
+        self.assertEqual(optloop.resolve_worker_state_from_logs("missing", [
+            "[t] research_paused container=a"]), "missing")
+
     def test_project_identity_includes_path(self):
         with tempfile.TemporaryDirectory() as root:
             a = Path(root) / "a" / "project"
