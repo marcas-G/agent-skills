@@ -9,13 +9,12 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 EXPECTED = {
     "plain", "cross-domain-exploration", "req-collect",
-    "fractal", "refactor-agent", "test-enforcer", "optloop",
+    "fractal", "optloop",
 }
 NATIVE = {
     "plain": "plainkit",
     "cross-domain-exploration": "plainkit", "req-collect": "req-collector",
-    "fractal": "fractal", "refactor-agent": "refactor-agent",
-    "test-enforcer": "test-enforcer", "optloop": "optloop",
+    "fractal": "fractal", "optloop": "optloop",
 }
 DIRECT = {
     "plain": "plugins/plainkit/skills/plain",
@@ -26,9 +25,6 @@ CATEGORIES = {"reasoning", "requirements", "engineering", "automation"}
 REQUIRED_RUNTIME = [
     "plugins/fractal/scripts/fractal.py",
     "plugins/fractal/hooks/hooks.json",
-    "plugins/refactor-agent/scripts/refactor.py",
-    "plugins/test-enforcer/scripts/verify.py",
-    "plugins/test-enforcer/hooks/hooks.json",
     "plugins/optloop/scripts/optloop.py",
     "plugins/optloop/bin/optloop",
     "plugins/optloop/runtime/claude-home/CLAUDE.md",
@@ -55,7 +51,7 @@ def load_frontmatter(path):
 catalog = yaml.safe_load((ROOT / "catalog.yaml").read_text(encoding="utf-8"))
 require(catalog.get("schema_version") == 1, "Unexpected schema version")
 records = catalog.get("skills", [])
-require(isinstance(records, list) and len(records) == 7, "Expected 7 catalog entries")
+require(isinstance(records, list) and len(records) == 5, "Expected 5 catalog entries")
 found = set()
 for row in records:
     if not isinstance(row, dict):
@@ -90,7 +86,7 @@ for path in ("README.md", "README.en.md", "SOURCES.md", "scripts/install.py", "d
 marketplace = json.loads((ROOT / ".claude-plugin/marketplace.json").read_text(encoding="utf-8"))
 plugins = marketplace.get("plugins", [])
 require(marketplace.get("name") == "agent-skills", "Marketplace name mismatch")
-require(len(plugins) == 6, "Expected six native plugins")
+require(len(plugins) == 4, "Expected four native plugins")
 seen = set()
 for entry in plugins:
     name, source = entry.get("name", ""), entry.get("source", "")
@@ -103,6 +99,8 @@ for entry in plugins:
         manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
         require(manifest.get("name") == name, f"{name}: native manifest name mismatch")
 require(seen == set(NATIVE.values()), "Marketplace plugins do not match catalog")
+require({p.parent.parent.name for p in (ROOT / "plugins").glob("*/.claude-plugin/plugin.json")} == seen,
+        "Native plugin directories do not match marketplace")
 
 for name, original in DIRECT.items():
     skill = ROOT / "skills" / name

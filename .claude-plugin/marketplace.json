@@ -23,16 +23,6 @@
       "description": "Recursive systems engineering with state, stage commands and hooks."
     },
     {
-      "name": "refactor-agent",
-      "source": "./plugins/refactor-agent",
-      "description": "Comprehension-first code refactoring with human decision gates."
-    },
-    {
-      "name": "test-enforcer",
-      "source": "./plugins/test-enforcer",
-      "description": "Deterministic test verification, mutation testing and stop gate."
-    },
-    {
       "name": "optloop",
       "source": "./plugins/optloop",
       "description": "Docker-isolated iterative optimization supervisor."

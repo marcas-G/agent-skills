@@ -1,5 +1,5 @@
 schema_version: 1
-catalog_version: '0.3.0'
+catalog_version: '0.4.0'
 updated_at: '2026-12-02'
 owner: marcas-G
 principles:
@@ -62,34 +62,6 @@ skills:
     entrypoint: '/fractal-start'
     prerequisites: ['Claude Code 插件机制', 'Python 3', 'macOS / Linux / WSL / Git-Bash（README 所述）']
     version: '0.2.0'
-    status: bundled-not-runtime-verified
-  - id: refactor-agent
-    category: engineering
-    kind: plugin-suite
-    description: '代码库理解、诊断、规划、改造及同步；6 个内部 Skill 不独立发布'
-    triggers: ['重构', '理解代码库', 'refactor']
-    repository: marcas-G/agent-skills
-    branch: main
-    source_path: skills/refactor-agent/SKILL.md
-    native_plugin_path: plugins/refactor-agent
-    provenance_repository: marcas-G/refactor-agent
-    entrypoint: '/refactor'
-    prerequisites: ['Claude Code 插件机制', 'Git 工作区和写入权限']
-    version: '0.1.0'
-    status: bundled-not-runtime-verified
-  - id: test-enforcer
-    category: engineering
-    kind: plugin
-    description: '脚本独立验证、变异测试、证据包和完成门禁'
-    triggers: ['严苛测试', '补测', '测试门禁']
-    repository: marcas-G/agent-skills
-    branch: main
-    source_path: skills/test-enforcer/SKILL.md
-    native_plugin_path: plugins/test-enforcer
-    provenance_repository: marcas-G/test-enforcer
-    entrypoint: '/test-enforcer'
-    prerequisites: ['Claude Code 插件机制', 'Python 3', '按项目语言配置测试工具链']
-    version: '0.1.0'
     status: bundled-not-runtime-verified
   - id: optloop
     category: automation

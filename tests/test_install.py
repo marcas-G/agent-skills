@@ -28,12 +28,13 @@ class InstallerTests(unittest.TestCase):
                                    "--target", temp, "--only", "plain", "--force")
             self.assertEqual(replace.returncode, 0, replace.stderr)
 
-    def test_termcard_is_not_a_separate_skill(self):
+    def test_list_matches_supported_skills(self):
         r = self.run_cli("--list")
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(len(r.stdout.splitlines()), 7)
-        self.assertIn("plain", r.stdout.splitlines())
-        self.assertNotIn("termcard", r.stdout.splitlines())
+        self.assertEqual(set(r.stdout.splitlines()), {
+            "plain", "cross-domain-exploration", "req-collect", "fractal", "optloop",
+        })
+        self.assertEqual(len(r.stdout.splitlines()), 5)
 
     def test_dry_run_never_writes(self):
         with tempfile.TemporaryDirectory() as temp:
