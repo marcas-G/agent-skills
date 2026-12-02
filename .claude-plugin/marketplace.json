@@ -4,13 +4,20 @@
     "name": "marcas-G"
   },
   "metadata": {
-    "description": "Shim: small additions, essential capabilities."
+    "description": "Small additions. Essential capabilities."
   },
   "plugins": [
     {
       "name": "thinking",
-      "source": "./plugins/thinking",
-      "description": "Four independent thinking skills with optional references."
+      "description": "Four independent thinking skills with optional references.",
+      "source": "./",
+      "strict": false,
+      "skills": [
+        "./skills/explain-clearly",
+        "./skills/cross-domain-research",
+        "./skills/clarify-requirements",
+        "./skills/recursive-system-design"
+      ]
     },
     {
       "name": "optloop",
