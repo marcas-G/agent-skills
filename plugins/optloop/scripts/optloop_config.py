@@ -123,7 +123,7 @@ def worker_prompt_container_path() -> str:
 
 
 def worker_log_container_path(container_name: str) -> str:
-    return f"/workspace/.optloop/logs/claude-worker-{container_name}.log"
+    return f"/workspace/{worker_log_host_path(Path('.'), container_name).as_posix()}"
 
 
 def write_json(path: Path, data: Any) -> None:

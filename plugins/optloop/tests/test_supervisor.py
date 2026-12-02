@@ -57,6 +57,17 @@ class SupervisorTests(unittest.TestCase):
         cfg["execution"]["user"] = "1000:1000"
         self.assertEqual(docker.runtime_user(cfg), "1000:1000")
 
+    def test_worker_paths_agree_across_bind_mount(self):
+        repo = Path("/host/project")
+        container = "sample-worker"
+        for host, inside in (
+            (config.worker_log_host_path(repo, container), config.worker_log_container_path(container)),
+            (config.worker_pid_host_path(repo, container), config.worker_pid_container_path(container)),
+            (config.worker_prompt_host_path(repo), config.worker_prompt_container_path()),
+        ):
+            self.assertEqual(Path(inside).relative_to("/workspace"), host.relative_to(repo))
+        self.assertEqual(config.worker_log_host_path(repo, container).name, "agent-worker-sample-worker.log")
+
     def test_project_identity_includes_path(self):
         with tempfile.TemporaryDirectory() as root:
             a = Path(root) / "a" / "project"

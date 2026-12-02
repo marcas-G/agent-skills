@@ -110,7 +110,8 @@ with Path("worker-calls.txt").open("a") as f:
                 assert (attempt / "summary.json").is_file()
             except BaseException:
                 print(log.read_text(errors="replace"), file=sys.stderr)
-                for path in (repo / ".optloop/logs").glob("agent-worker-*.log"):
+                for path in sorted((repo / ".optloop/logs").glob("*worker-*.log")):
+                    print(f"=== {path.name} ===", file=sys.stderr)
                     print(path.read_text(errors="replace"), file=sys.stderr)
                 raise
             finally:
