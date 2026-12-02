@@ -1,0 +1,7 @@
+{
+  "name": "optloop",
+  "version": "0.5.1",
+  "description": "Autonomous optimization harness with interchangeable agent CLI runtimes.",
+  "skills": "./skills/",
+  "requires_local_executor": true
+}

@@ -67,6 +67,21 @@ jobs:
           for path in ("README.md", "README.zh-CN.md", "AGENTS.md", "plugins/optloop/README.md",
                        "plugins/optloop/bin/optloop", "plugins/optloop/scripts/optloop.py"):
               assert Path(path).is_file(), path
+          codex = json.loads(Path(".agents/plugins/marketplace.json").read_text())
+          assert codex["name"] == market["name"]
+          assert {p["name"] for p in codex["plugins"]} == set(entries)
+          for plugin in codex["plugins"]:
+              root = Path(plugin["source"]["path"])
+              claude = json.loads((root / ".claude-plugin/plugin.json").read_text())
+              native = json.loads((root / ".codex-plugin/plugin.json").read_text())
+              gemini = json.loads((root / "gemini-extension.json").read_text())
+              assert native["name"] == gemini["name"] == claude["name"] == plugin["name"]
+              assert native["version"] == gemini["version"] == claude["version"]
+              assert native["requires_local_executor"] is True
+              assert (root / native["skills"]).is_dir()
+              for skill in (root / "skills").glob("*/SKILL.md"):
+                  meta = yaml.safe_load(skill.read_text().split("---\\n", 2)[1])
+                  assert meta["name"] == skill.parent.name, skill
           print("PASS: standalone skills and marketplace structure")
           PY
       - name: Validate OptLoop shell and Python entrypoints
@@ -104,3 +119,61 @@ jobs:
             claude) docker run --rm --network none optloop-cli:claude claude --help > cli-help.txt; grep -q -- --print cli-help.txt; grep -q -- --dangerously-skip-permissions cli-help.txt ;;
             gemini) docker run --rm --network none optloop-cli:gemini gemini --help > cli-help.txt; grep -q -- --prompt cli-help.txt; grep -q -- --approval-mode cli-help.txt ;;
           esac
+      - name: Check native package discovery (Codex and Gemini)
+        if: matrix.agent == 'codex' || matrix.agent == 'gemini'
+        run: |
+          case "${{ matrix.agent }}" in
+            codex)
+              docker run --rm --network none -v "$GITHUB_WORKSPACE:/shim:ro" optloop-cli:codex sh -ec '
+                codex plugin marketplace add /shim
+                codex plugin marketplace list | grep -i shim
+              '
+              ;;
+            gemini)
+              docker run --rm --network none -v "$GITHUB_WORKSPACE:/shim:ro" optloop-cli:gemini sh -ec '
+                gemini extensions install /shim/plugins/optloop --consent --skip-settings
+                gemini extensions list | grep -i optloop
+                test -f "$HOME/.gemini/extensions/optloop/bin/optloop"
+                test -f "$HOME/.gemini/extensions/optloop/scripts/optloop.py"
+              '
+              ;;
+          esac
+
+  skill-install:
+    name: Skill installation
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.20.0"
+      - name: Install four standalone skills into supported agent clients
+        env:
+          DISABLE_TELEMETRY: "1"
+        run: |
+          source="$GITHUB_WORKSPACE"
+          for agent in claude-code codex gemini-cli opencode cursor github-copilot; do
+            target="$(mktemp -d)"
+            (
+              cd "$target"
+              git init -q
+              npx --yes skills add "$source" --skill explain-clearly cross-domain-research clarify-requirements recursive-system-design -a "$agent" --copy -y
+              python3 - "$source" <<'PY'
+          import sys
+          from pathlib import Path
+          source = Path(sys.argv[1]) / "skills"
+          expected = {p.name for p in source.iterdir() if (p / "SKILL.md").is_file()}
+          found = list(Path(".").rglob("SKILL.md"))
+          assert {p.parent.name for p in found} == expected, found
+          for installed in found:
+              original = source / installed.parent.name
+              for path in original.rglob("*"):
+                  if path.is_file():
+                      copy = installed.parent / path.relative_to(original)
+                      assert copy.is_file(), copy
+                      assert copy.read_bytes() == path.read_bytes(), copy
+          PY
+            )
+            rm -rf "$target"
+          done

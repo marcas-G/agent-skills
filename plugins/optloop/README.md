@@ -1,12 +1,12 @@
 # OptLoop
 
-Version: 0.5.0 (cross-platform agent runtime adapters)
+Version: 0.5.1 (cross-platform package distribution)
 
 OptLoop keeps a selected Docker-hosted agent CLI running across bounded research sessions. The outer Python supervisor owns process and container lifecycle; the worker owns research decisions, experiments, evidence and handoffs. It is not a promise that every attempt improves the project.
 
 ## Quick start
 
-Install `optloop@shim` in Claude Code, or use the plugin's `bin/optloop` directly in a target Git repository. Requires Linux, macOS or WSL, Python 3.9+, Bash, Docker and valid credentials for the selected agent.
+Install the complete package using one of the host installation options below, or use the plugin's `bin/optloop` directly in a target Git repository. Requires Linux, macOS or WSL, Python 3.9+, Bash, Docker and valid credentials for the selected agent.
 
 ```bash
 optloop agent codex           # choose claude, codex, gemini, or opencode; default claude
@@ -18,7 +18,18 @@ optloop logs latest
 optloop stop
 ```
 
-`optloop start` runs the supervisor in the foreground. The Claude skill `/optloop:start-loop` invokes the detached launcher. `doctor` is diagnostic, not an initializer. `reset` clears outer supervisor state, logs and copied runtime home after stopping, but preserves `.optloop-runtime/` research evidence and does not reset Git.
+`optloop start` runs the supervisor in the foreground. The native `optloop-start-loop` control skill invokes the detached launcher. Skill identifiers now match their directory names; older short Claude slash-command names may change after updating. `doctor` is diagnostic, not an initializer. `reset` clears outer supervisor state, logs and copied runtime home after stopping, but preserves `.optloop-runtime/` research evidence and does not reset Git.
+
+## Host installation
+
+The host controls the supervisor; the worker runs the selected agent inside Docker. They need not be the same platform. Install the entire OptLoop package, not individual control skills.
+
+- Claude Code: `/plugin marketplace add marcas-G/shim`, then `/plugin install optloop@shim`.
+- Codex: `codex plugin marketplace add marcas-G/shim`, then install OptLoop in a supported local plugin interface.
+- Gemini CLI: clone Shim, then `gemini extensions install ./shim/plugins/optloop`.
+- Other local agents: use the complete checkout and `bash /absolute/path/to/shim/plugins/optloop/bin/optloop`. To use the short command in a terminal, add the complete package's `bin/` directory to PATH. Do not copy only the launcher.
+
+Native control skills resolve the package root by walking up from their installed SKILL.md path, not from the target project's path. If the package is missing, report the missing dependency rather than downloading or launching anything automatically.
 
 ## Agent platforms
 
@@ -31,7 +42,7 @@ optloop stop
 
 Set `optloop agent NAME` while stopped. With no argument it shows the selection. The default Dockerfile installs only the selected CLI. Its image label records the selected runtime and switching the agent invalidates the default-image cache. Set `execution.image` to an existing custom image if needed; ensure that image contains the selected executable and required utilities.
 
-The portable research instructions, skills, statistical tools and handoff state are shared by every platform. Claude Code retains its native plugin, skills and optional subagent definitions; the other CLIs currently use the standalone OptLoop CLI and the common research prompt and tools. Native plugin installation and native subagent mapping for those platforms are not implemented. These are CLI adapters, not API-provider wrappers.
+The portable research instructions, skills, statistical tools and handoff state are shared by every platform. Claude Code retains its native plugin, skills and optional subagent definitions; other worker CLIs use the common research prompt and tools. Codex and Gemini also have native host installation manifests. OpenCode uses the standalone host CLI. Native subagent mapping for non-Claude runtimes is not implemented. These are CLI adapters, not API-provider wrappers.
 
 Configuration in `.optloop/config.json`:
 
@@ -62,7 +73,7 @@ The host heartbeat count is not the number of optimization attempts. Actual acce
 
 ## Research objective
 
-`optloop goal` shows the saved objective. `optloop goal "..."` updates it only while the supervisor is stopped; the goal is stored as `research.objective` in `.optloop/config.json` and included in every new worker session. Without an explicit goal, the worker must infer and record a provisional objective from repository evidence. A goal change does not erase research history; comparisons made under a different scope must be revalidated. Additional `execution.claude_prompt` text supplements rather than replaces the core handoff prompt.
+`optloop goal` shows the saved objective. `optloop goal "..."` updates it only while the supervisor is stopped; the goal is stored as `research.objective` in `.optloop/config.json` and included in every new worker session. Without an explicit goal, the worker must infer and record a provisional objective from repository evidence. A goal change does not erase research history; comparisons made under a different scope must be revalidated. Additional `execution.agent_prompt` text (legacy `execution.claude_prompt`) supplements rather than replaces the core handoff prompt.
 
 ### Research continuity and pause
 
@@ -72,7 +83,7 @@ The optional `comparison_protocol.py` tool fingerprints explicitly declared eval
 
 If the objective is achieved, continuing would be unsafe, or an operator decision is required, the coordinating worker may record the reason and set `stop_requested: true` in its durable research state. The worker then pauses between sessions rather than launching another model call. This is a cooperative session-boundary pause, not interruption of an active call. The supervisor and container remain available. To resume, run `optloop stop`, review the blocker/goal, then `optloop resume` and `optloop launch`. A normal stop or reset does not clear this durable research pause.
 
-Subagents inherit the selected parent model. They are optional investigation and implementation helpers; only the coordinating worker owns accepted-state promotion.
+Bundled Claude subagents inherit the selected parent model. They are optional investigation and implementation helpers; only the coordinating worker owns accepted-state promotion.
 
 ## Configuration
 
