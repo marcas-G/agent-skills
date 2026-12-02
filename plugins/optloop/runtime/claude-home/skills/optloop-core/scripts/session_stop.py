@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -25,7 +26,17 @@ def main() -> int:
         "timestamp_utc": datetime.now(timezone.utc).isoformat(),
         "state_path": str(state_path.relative_to(root))
     }
-    (runtime / "last-work-stop.json").write_text(json.dumps(stop_record, indent=2) + "\n", encoding="utf-8")
+    fd, name = tempfile.mkstemp(prefix=".last-work-stop-", dir=runtime)
+    tmp = Path(name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            json.dump(stop_record, stream, indent=2)
+            stream.write("\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(tmp, runtime / "last-work-stop.json")
+    finally:
+        tmp.unlink(missing_ok=True)
     return 0
 
 

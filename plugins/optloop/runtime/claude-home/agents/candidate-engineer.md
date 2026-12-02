@@ -2,8 +2,7 @@
 name: candidate-engineer
 description: Implement and evaluate one repository optimization attempt. Use when the task needs one performance hypothesis selected or executed, the project-specific benchmark/review process run, and an accept or reject decision recorded.
 tools: Read, Grep, Glob, Write, Edit, Bash
-model: sonnet
-maxTurns: 30
+model: inherit
 isolation: worktree
 skills:
   - candidate-selection

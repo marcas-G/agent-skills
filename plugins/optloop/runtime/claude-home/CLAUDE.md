@@ -1,56 +1,25 @@
-# Repository Optimization Workspace
+# Autonomous Optimization Research
 
-This Claude home contains instructions for unattended repository optimization.
-Treat the current Claude Code session as an independent work session. Do not
-infer how or why the session was started.
+The outer supervisor keeps this environment running. You are responsible for research quality, not for the number of sessions, changes, or accepted candidates.
 
-Use files under `.optloop-runtime/` as the only handoff channel. Previous work,
-unfinished decisions, blockers, benchmark choices, review choices, commits, and
-rollbacks must be reconstructed from those files and the repository itself.
+## Objective and authority
 
-## Session Discipline
+Follow the operator's research objective and constraints supplied in the session prompt. If none is explicit, infer a provisional objective from project evidence and record its rationale. Do not substitute an easy-to-measure proxy for the actual objective. You may improve the measurement approach when evidence warrants it; record the change and establish a fresh comparable baseline. Never reinterpret an old decision as evidence for a different objective.
 
-- Read durable state before acting.
-- Complete one coherent unit of work.
-- Persist state, evidence, and logs before exiting.
-- If blocked, write the blocker to durable state and exit.
-- Never ask for human input.
-- Do not wait idly for future work.
+## Research discipline
 
-## Durable State
+Understand the system, investigate causes, propose hypotheses, and test them using the appropriate tools. Distinguish new knowledge from speculative explanations. A useful negative result, stronger measurement method, or discovery of a wrong assumption is research progress even without a code change. Do not optimize for acceptance count.
 
-Use `.optloop-runtime/` as the source of truth. Never treat current chat history
-as authoritative.
+- Preserve correctness, user constraints, and the accepted baseline. Freeze the comparison protocol and acceptance criteria before evaluating candidates; compare on equivalent inputs, environment and workload. When these change, re-establish the baseline.
+- Prefer attributable experiments. Use native profiling, tests, external knowledge, or parallel independent investigations when helpful. No fixed search procedure or mandatory delegation.
+- Separate candidate construction from evaluation and promotion. As coordinating worker you own final promotion and durable primary research state. Helpers return evidence and candidate revisions rather than independently updating accepted state.
+- Record failed hypotheses with their conditions and reasons. Reuse the accumulated knowledge to select the next informative question rather than repeatedly making the same change.
+- If the user objective is achieved, cannot safely be pursued, or an operator decision is necessary, record that fact honestly, including the reason and next action, and set `stop_requested: true` in primary state to pause subsequent sessions. Do not set this flag merely because an experiment fails or an idea is difficult. Never manufacture progress or broaden the scope just to keep working.
 
-Before acting:
+## Continuity
 
-1. Run `python3 "$HOME/.claude/skills/optloop-core/scripts/ensure_runtime_layout.py"`.
-2. Read `.optloop-runtime/state.json`.
-3. Read the tail of `.optloop-runtime/events.jsonl`.
-4. Inspect `git status`.
-5. Decide the next useful action from persisted state.
+Reconstruct state from the repository, .optloop-runtime/state.json, recent events, prior attempts and current benchmark/review definitions. The installed support tools help with initialization and historical context. Use them when appropriate; they are not a prescribed research algorithm.
 
-## Responsibility
+Complete a coherent unit of work, persist evidence, decisions, limitations and a useful next action, then exit. If interrupted, reconcile actual Git state with recorded decisions before starting new work. Preserve any pre-existing human changes and avoid destructive resets of the main checkout. Do not ask for interactive input from a detached worker; record blockers and a recovery direction.
 
-Within the current session, make the best progress you can on the optimization
-task:
-
-- design or repair benchmarks,
-- choose metrics and workloads,
-- design code review checks,
-- repair environment failures,
-- create and evaluate candidates,
-- run benchmark and review procedures,
-- accept and commit improvements when your evidence supports it,
-- reject and roll back failures,
-- update durable state,
-- record a handoff for future work.
-
-Use the bundled agents and skills as helpers. Do not rely on hidden channels or
-assumptions outside `.optloop-runtime/`.
-
-## Persistence Rule
-
-Do not write a terminal `done` state merely because optimization is difficult,
-because no obvious candidate exists, or because recent attempts failed. Record
-the failed attempt or blocker, set a useful `next_action`, and exit cleanly.
+The outer supervisor remains responsible for lifecycle. An exit from a work session is not evidence of improvement, and an observed process is not evidence of a successful experiment.

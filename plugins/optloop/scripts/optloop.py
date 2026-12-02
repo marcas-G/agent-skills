@@ -21,6 +21,7 @@ from typing import Any, Dict, Optional
 RUNTIME_TEMPLATE_DIR = Path(__file__).resolve().parents[1] / "runtime" / "claude-home"
 
 DEFAULT_CONFIG: Dict[str, Any] = {
+    "research": {"objective": ""},
     "loop": {
         "parallel_candidates": 1,
         "sleep_between_iterations_sec": 5,
@@ -169,7 +170,7 @@ def load_config(repo: Path) -> Dict[str, Any]:
         if not isinstance(cfg, dict):
             raise ValueError("configuration must be an object")
         merged = deep_merge(DEFAULT_CONFIG, cfg)
-        for key in ("loop", "runtime", "execution"):
+        for key in ("loop", "runtime", "execution", "research"):
             if not isinstance(merged[key], dict):
                 raise ValueError(f"{key} must be an object")
         return merged
@@ -538,6 +539,9 @@ def ensure_git_excludes(repo: Path) -> None:
 
 
 def validate_config(cfg: Dict[str, Any]) -> None:
+    objective = cfg.get("research", {}).get("objective", "")
+    if not isinstance(objective, str) or len(objective) > 16000:
+        raise OptLoopError("research.objective must be text of at most 16000 characters")
     if cfg["execution"].get("mode") != "docker":
         raise OptLoopError("Only Docker execution is supported")
     if cfg["loop"].get("parallel_candidates") != 1:
@@ -896,9 +900,15 @@ def auth_precheck_mode(cfg: Dict[str, Any]) -> str:
 def claude_prompt_text(cfg: Dict[str, Any]) -> str:
     execution = cfg.get("execution", {})
     override = str(execution.get("claude_prompt", "")).strip()
+    objective = cfg.get("research", {}).get("objective", "").strip()
+    prompt = DEFAULT_CLAUDE_AUTORUN_PROMPT
+    if objective:
+        prompt += "\n\nUser-defined research objective (scope and constraints):\n" + objective
+    else:
+        prompt += "\n\nNo explicit user objective is configured. Infer a provisional research objective from project evidence, persist it and its rationale before evaluating changes. Do not optimize arbitrary proxies."
     if override:
-        return override
-    return DEFAULT_CLAUDE_AUTORUN_PROMPT
+        prompt += "\n\nAdditional operator instructions:\n" + override
+    return prompt
 
 
 def runtime_container_names(repo: Path, cfg: Dict[str, Any]) -> list[str]:
@@ -1065,6 +1075,10 @@ def resolve_worker_state_from_logs(base_state: str, recent_lines: list[str]) -> 
         return base_state
 
     lower_lines = [line.lower() for line in recent_lines]
+    last_pause = _last_matching_index(lower_lines, lambda line: " research_paused container=" in line)
+    last_start = _last_matching_index(lower_lines, lambda line: " cycle_start container=" in line)
+    if last_pause >= 0 and last_pause > last_start:
+        return "research_paused"
     auth_markers = ("auth_missing", "auth_required", "not logged in", "please run /login")
 
     last_auth_issue = _last_matching_index(lower_lines, lambda line: any(marker in line for marker in auth_markers))
@@ -1285,8 +1299,16 @@ def ensure_claude_worker(repo: Path, cfg: Dict[str, Any], container_name: str) -
         "    if \"$OPTLOOP_CLAUDE_COMMAND\" --help 2>/dev/null | grep -q -- ' -p'; then HAS_PROMPT=1; fi\n"
         "    if \"$OPTLOOP_CLAUDE_COMMAND\" --help 2>/dev/null | grep -q -- '--dangerously-skip-permissions'; then HAS_SKIP=1; fi\n"
         "  fi\n"
+        "  PAUSED=0\n"
         "  while true; do\n"
         "    TS=\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"\n"
+        "    if python3 \"$HOME/.claude/skills/optloop-core/scripts/research_context.py\" --pause-check; then\n"
+        "      if [ \"$PAUSED\" -eq 0 ]; then echo \"[$TS] research_paused container=$OPTLOOP_WORKER_CONTAINER\" >>\"$OPTLOOP_WORKER_LOGFILE\"; fi\n"
+        "      PAUSED=1\n"
+        "      sleep 15\n"
+        "      continue\n"
+        "    fi\n"
+        "    PAUSED=0\n"
         "    AUTH_READY=0\n"
         "    if [ -n \"${ANTHROPIC_AUTH_TOKEN:-}${ANTHROPIC_API_KEY:-}\" ]; then AUTH_READY=1; fi\n"
         "    if [ \"$AUTH_READY\" -ne 1 ] && [ -f \"$HOME/.claude/settings.json\" ] && grep -qiE 'anthropic[_-]*auth[_-]*token' \"$HOME/.claude/settings.json\" 2>/dev/null; then AUTH_READY=1; fi\n"
@@ -1603,9 +1625,12 @@ def run_supervisor(repo: Path) -> None:
                 worker_statuses = ensure_claude_workers(repo, cfg, container_names)
                 worker_state_map = {name: worker_statuses.get(name, {}).get("supervisor_state", "unknown") for name in container_names}
                 workers_healthy = (bool(container_names) and all(state == "running" for state in states.values())
-                                   and (not auto_start_claude(cfg) or all(state == "alive" for state in worker_state_map.values())))
-                phase = "runtime_active" if workers_healthy else "runtime_degraded"
-                reason = "runtime container healthy" if workers_healthy else "claude worker not alive"
+                                   and (not auto_start_claude(cfg) or all(state in {"alive", "research_paused"} for state in worker_state_map.values())))
+                paused = workers_healthy and bool(worker_state_map) and all(
+                    state == "research_paused" for state in worker_state_map.values())
+                phase = "research_paused" if paused else ("runtime_active" if workers_healthy else "runtime_degraded")
+                reason = "worker paused after session; inspect durable research state" if paused else (
+                    "runtime container healthy" if workers_healthy else "claude worker not alive")
                 progress = runtime_progress_snapshot(repo)
                 set_status(
                     repo,
@@ -1732,6 +1757,40 @@ def cmd_start(repo: Path) -> None:
     loop(repo)
 
 
+def cmd_goal(repo: Path, objective: Optional[str] = None) -> None:
+    # The goal belongs to the operator, not to an individual worker session.
+    if objective is None:
+        print(load_config(repo)["research"]["objective"] or "(No explicit objective configured)")
+        return
+    if not objective.strip():
+        raise OptLoopError("Objective cannot be empty")
+    with repository_lock(state_paths(repo)["runner_lock"]):
+        cfg = load_config(repo)
+        cfg["research"]["objective"] = objective.strip()
+        validate_config(cfg)
+        ensure_git_excludes(repo)
+        save_config(repo, cfg)
+    print("Objective saved. Existing research evidence is preserved; revalidate comparisons if the scope changed.")
+
+
+def cmd_resume(repo: Path) -> None:
+    # Clear only the explicit pause flag. Do not discard evidence or infer a new objective.
+    with repository_lock(state_paths(repo)["runner_lock"]):
+        path = repo / ".optloop-runtime" / "state.json"
+        if not path.is_file():
+            raise OptLoopError("No research state to resume")
+        try:
+            state = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise OptLoopError("Cannot resume corrupt research state; reconcile it first") from exc
+        if not isinstance(state, dict) or not isinstance(state.get("stop_requested"), bool):
+            raise OptLoopError("Invalid research state; reconcile stop_requested first")
+        if state["stop_requested"]:
+            state["stop_requested"] = False
+            write_json(path, state)
+    print("Research pause cleared. Run optloop launch to resume using existing evidence.")
+
+
 def cmd_stop(repo: Path) -> None:
     paths = state_paths(repo)
     paths["base"].mkdir(parents=True, exist_ok=True)
@@ -1771,6 +1830,8 @@ def cmd_launch(repo: Path) -> None:
 def cmd_status(repo: Path, as_json: bool = False) -> None:
     paths = state_paths(repo)
     status = read_json(paths["status"], {})
+    if not isinstance(status, dict):
+        status = {}
     cfg = load_config(repo)
 
     execution_mode = str(status.get("execution_mode") or "docker")
@@ -1830,8 +1891,10 @@ def cmd_status(repo: Path, as_json: bool = False) -> None:
         maximum=64,
     )
 
+    research = read_json(repo / ".optloop-runtime" / "state.json", {})
     payload = {
         "phase": status.get("phase", "unknown"),
+        "research_pause_requested": isinstance(research, dict) and research.get("stop_requested") is True,
         "supervisor_heartbeat_count": status.get("iteration", 0),
         "accepted_total": status.get("accepted_total", 0),
         "rejected_total": status.get("rejected_total", 0),
@@ -1865,6 +1928,7 @@ def cmd_status(repo: Path, as_json: bool = False) -> None:
 
     summary_rows = [
         ["phase", str(payload["phase"])],
+        ["research_pause_requested", str(payload["research_pause_requested"]).lower()],
         ["supervisor_heartbeat_count", str(payload["supervisor_heartbeat_count"])],
         ["accepted_total", str(payload["accepted_total"])],
         ["rejected_total", str(payload["rejected_total"])],
@@ -2069,6 +2133,9 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("init")
     sub.add_parser("start")
     sub.add_parser("launch")
+    goal = sub.add_parser("goal", help="Show or set the research objective while stopped")
+    goal.add_argument("objective", nargs="?", help="User-defined objective and constraints")
+    sub.add_parser("resume", help="Clear durable research pause while stopped")
     sub.add_parser("stop")
     status = sub.add_parser("status")
     status.add_argument("--json", action="store_true", help="print status as json")
@@ -2090,6 +2157,10 @@ def main() -> int:
             cmd_start(repo)
         elif args.cmd == "launch":
             cmd_launch(repo)
+        elif args.cmd == "goal":
+            cmd_goal(repo, args.objective)
+        elif args.cmd == "resume":
+            cmd_resume(repo)
         elif args.cmd == "stop":
             cmd_stop(repo)
         elif args.cmd == "status":

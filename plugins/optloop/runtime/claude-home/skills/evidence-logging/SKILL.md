@@ -43,3 +43,7 @@ when relevant, concise message, and data needed for recovery.
 - `examples/event-records.md`
 - `examples/attempt-summary.md`
 - `examples/work-summary.example.json`
+
+## Research memory, not just execution history
+
+In each attempt's summary or decision, preserve the hypothesis, relevant conditions, observed result, explanation if supported, failure category when applicable, and what would justify revisiting the idea. Useful optional fields are `finding`, `failure_category`, `conditions`, and `next_action`. Do not label speculation as a finding. Keep original artifacts as evidence. The session context reader extracts compact summaries from these existing records; it does not create a second authoritative memory database.

@@ -1,6 +1,6 @@
 # OptLoop
 
-Version: 0.2.0 (runtime reliability update)
+Version: 0.3.0 (research quality and continuity update)
 
 OptLoop keeps a Docker-hosted Claude Code worker running across bounded research sessions. The outer Python supervisor owns process and container lifecycle; the worker owns research decisions, experiments, evidence and handoffs. It is not a promise that every attempt improves the project.
 
@@ -10,6 +10,7 @@ Install `optloop@shim` in Claude Code, or use the plugin's `bin/optloop` directl
 
 ```bash
 optloop init                  # prepare/validate configuration and runtime assets
+optloop goal "Reduce request latency without changing output semantics"
 optloop launch                # detached supervisor; initialization may still be pending
 optloop status
 optloop logs latest
@@ -25,6 +26,20 @@ One supervisor per repository is enforced by a POSIX advisory lock. Containers u
 **One writable research workspace, one worker.** Multiple containers previously shared the same Git tree and runtime state; this was not safe parallel candidate isolation. Set `loop.parallel_candidates=1`. Configurations requesting more fail explicitly. Real parallelism requires separate workspaces and state plus a single promotion authority, and is not yet implemented.
 
 The host heartbeat count is not the number of optimization attempts. Actual accepted/rejected/active work comes from `.optloop-runtime/`. Full diagnostic snapshots are throttled by `loop.history_interval_sec` (default 300 seconds). Logs are still retained on disk; tail reads are bounded.
+
+## Research objective
+
+`optloop goal` shows the saved objective. `optloop goal "..."` updates it only while the supervisor is stopped; the goal is stored as `research.objective` in `.optloop/config.json` and included in every new worker session. Without an explicit goal, the worker must infer and record a provisional objective from repository evidence. A goal change does not erase research history; comparisons made under a different scope must be revalidated. Additional `execution.claude_prompt` text supplements rather than replaces the core handoff prompt.
+
+### Research continuity and pause
+
+The worker receives a compact read-only summary of recent attempt evidence on session start. Use `research_context.py --query 'term'` inside the worker to retrieve matching history. Original attempt records remain authoritative; no additional memory database is introduced.
+
+The optional `comparison_protocol.py` tool fingerprints explicitly declared evaluation files and scope. Matching fingerprints do not establish that execution conditions or correctness are identical. The statistical gate supports independent or matched-pair bootstrap and relative or absolute improvement thresholds.
+
+If the objective is achieved, continuing would be unsafe, or an operator decision is required, the coordinating worker may record the reason and set `stop_requested: true` in its durable research state. The worker then pauses between sessions rather than launching another model call. This is a cooperative session-boundary pause, not interruption of an active call. The supervisor and container remain available. To resume, run `optloop stop`, review the blocker/goal, then `optloop resume` and `optloop launch`. A normal stop or reset does not clear this durable research pause.
+
+Subagents inherit the selected parent model. They are optional investigation and implementation helpers; only the coordinating worker owns accepted-state promotion.
 
 ## Configuration
 

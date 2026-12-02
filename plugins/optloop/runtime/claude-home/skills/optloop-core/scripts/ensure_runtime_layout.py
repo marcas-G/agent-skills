@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import tempfile
 from pathlib import Path
 
 REQUIRED_DIRS = [
@@ -43,11 +44,24 @@ def ensure_layout(root: Path, create: bool = True) -> Path:
 
         state_path = runtime / "state.json"
         if not state_path.exists():
-            state_path.write_text(json.dumps(default_state(root), indent=2) + "\n", encoding="utf-8")
+            # Publish a complete initial state without overwriting a concurrent initializer.
+            fd, name = tempfile.mkstemp(prefix=".initial-state-", dir=runtime)
+            tmp = Path(name)
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as stream:
+                    json.dump(default_state(root), stream, indent=2)
+                    stream.write("\n")
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                try:
+                    os.link(tmp, state_path)
+                except FileExistsError:
+                    pass
+            finally:
+                tmp.unlink(missing_ok=True)
 
         events_path = runtime / "events.jsonl"
-        if not events_path.exists():
-            events_path.write_text("", encoding="utf-8")
+        events_path.touch(exist_ok=True)
 
     return runtime
 

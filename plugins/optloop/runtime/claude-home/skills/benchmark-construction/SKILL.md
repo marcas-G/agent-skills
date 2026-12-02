@@ -75,3 +75,7 @@ Use the equivalent local bootstrap for other ecosystems when needed.
 ## Comparison validity
 
 Define a research question, baseline revision, measured workload, evaluation protocol and acceptance criterion before evaluating a candidate. Freeze these across a comparison. If the protocol changes, record why, version the manifest, and rerun the baseline rather than comparing incompatible measurements. Treat correctness and real user outcomes as constraints, not as benchmark shortcuts. For noisy, dependent, paired or repeatedly inspected results, choose a statistical method consistent with the sampling design. Preserve negative results and limitations.
+
+## Optional protocol fingerprint
+
+The installed optloop-core script `comparison_protocol.py` can capture hashes of explicitly declared evaluation files (manifest, review policy, benchmark code, dataset manifest, environment lockfiles) and a scope label. Capture the same inputs before baseline and candidate runs and compare snapshots before drawing conclusions. Matching hashes prove only that the declared files are identical, not that the benchmark is valid, execution conditions are identical, or the file list is complete. Record relevant execution conditions and revisions in the actual attempt evidence. Never include secret files merely for completeness.

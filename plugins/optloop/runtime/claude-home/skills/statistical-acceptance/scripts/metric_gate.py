@@ -55,11 +55,17 @@ def relative_improvement(baseline_mean: float, candidate_mean: float, direction:
     raise ValueError("direction must be 'lower' or 'higher'")
 
 
-def decide(baseline: list[float], candidate: list[float], direction: str, min_relative_improvement: float, confidence: float, iterations: int, seed: int) -> dict[str, Any]:
+def decide(baseline: list[float], candidate: list[float], direction: str,
+           min_relative_improvement: float, confidence: float, iterations: int, seed: int,
+           *, paired: bool = False, min_absolute_improvement: float | None = None) -> dict[str, Any]:
     if direction not in {"lower", "higher"}:
         raise ValueError("invalid metric direction")
-    if not math.isfinite(min_relative_improvement) or min_relative_improvement < 0:
-        raise ValueError("minimum relative improvement must be finite and nonnegative")
+    absolute = min_absolute_improvement is not None
+    threshold = min_absolute_improvement if absolute else min_relative_improvement
+    if not math.isfinite(threshold) or threshold < 0:
+        raise ValueError("minimum improvement must be finite and nonnegative")
+    if paired and len(baseline) != len(candidate):
+        raise ValueError("paired samples must have equal lengths and matching order")
     if not 0 < confidence < 1 or iterations < 100:
         raise ValueError("confidence must be between 0 and 1; use at least 100 bootstrap draws")
     if not all(math.isfinite(x) for x in baseline + candidate):
@@ -72,7 +78,7 @@ def decide(baseline: list[float], candidate: list[float], direction: str, min_re
             "candidate_samples": len(candidate)
         }
 
-    if min(baseline) <= 0:
+    if not absolute and min(baseline) <= 0:
         return {
             "decision": "RERUN",
             "reason": "relative-improvement-requires-positive-baseline-samples",
@@ -81,14 +87,22 @@ def decide(baseline: list[float], candidate: list[float], direction: str, min_re
         }
     baseline_mean = mean(baseline)
     candidate_mean = mean(candidate)
-    baseline_boot = bootstrap_means(baseline, iterations, seed)
-    candidate_boot = bootstrap_means(candidate, iterations, seed + 1)
+    if paired:
+        rng = random.Random(seed)
+        n = len(baseline)
+        draws = ([rng.randrange(n) for _ in range(n)] for _ in range(iterations))
+        means = [(mean(baseline[i] for i in indices), mean(candidate[i] for i in indices))
+                 for indices in draws]
+    else:
+        means = zip(bootstrap_means(baseline, iterations, seed),
+                    bootstrap_means(candidate, iterations, seed + 1))
 
     diff_boot = []
     rel_boot = []
-    for b, c in zip(baseline_boot, candidate_boot):
+    for b, c in means:
         diff_boot.append((b - c) if direction == "lower" else (c - b))
-        rel_boot.append(relative_improvement(b, c, direction))
+        if not absolute:
+            rel_boot.append(relative_improvement(b, c, direction))
 
     diff_boot.sort()
     rel_boot.sort()
@@ -97,11 +111,12 @@ def decide(baseline: list[float], candidate: list[float], direction: str, min_re
     lower_q = alpha / 2.0
     upper_q = 1.0 - lower_q
     diff_ci = [quantile(diff_boot, lower_q), quantile(diff_boot, upper_q)]
-    rel_ci = [quantile(rel_boot, lower_q), quantile(rel_boot, upper_q)]
-    rel_point = relative_improvement(baseline_mean, candidate_mean, direction)
+    rel_ci = None if absolute else [quantile(rel_boot, lower_q), quantile(rel_boot, upper_q)]
+    rel_point = None if absolute else relative_improvement(baseline_mean, candidate_mean, direction)
+    selected_ci = diff_ci if absolute else rel_ci
 
-    favorable = diff_ci[0] > 0 and rel_ci[0] >= min_relative_improvement
-    unfavorable = diff_ci[1] <= 0 or rel_ci[1] < min_relative_improvement
+    favorable = diff_ci[0] > 0 and selected_ci[0] >= threshold
+    unfavorable = diff_ci[1] <= 0 or selected_ci[1] < threshold
 
     if favorable:
         decision = "ACCEPT"
@@ -132,9 +147,12 @@ def decide(baseline: list[float], candidate: list[float], direction: str, min_re
         "relative_improvement_point_estimate": rel_point,
         "relative_improvement_ci": rel_ci,
         "absolute_favorable_difference_ci": diff_ci,
-        "min_relative_improvement": min_relative_improvement,
+        "min_relative_improvement": None if absolute else min_relative_improvement,
+        "min_absolute_improvement": min_absolute_improvement,
+        "improvement_scale": "absolute" if absolute else "relative",
+        "absolute_favorable_difference_point_estimate": (baseline_mean - candidate_mean if direction == "lower" else candidate_mean - baseline_mean),
         "confidence": confidence,
-        "bootstrap_design": "independent-unpaired",
+        "bootstrap_design": "paired" if paired else "independent-unpaired",
         "bootstrap_iterations": iterations,
         "seed": seed
     }
@@ -145,7 +163,10 @@ def main() -> int:
     parser.add_argument("--baseline", type=Path, required=True)
     parser.add_argument("--candidate", type=Path, required=True)
     parser.add_argument("--direction", choices=["lower", "higher"], required=True)
-    parser.add_argument("--min-relative-improvement", type=float, default=0.03)
+    scale = parser.add_mutually_exclusive_group()
+    scale.add_argument("--min-relative-improvement", type=float, default=0.03)
+    scale.add_argument("--min-absolute-improvement", type=float)
+    parser.add_argument("--paired", action="store_true", help="Resample matched pairs in input order")
     parser.add_argument("--confidence", type=float, default=0.95)
     parser.add_argument("--iterations", type=int, default=5000)
     parser.add_argument("--seed", type=int, default=1337)
@@ -160,6 +181,8 @@ def main() -> int:
             confidence=args.confidence,
             iterations=args.iterations,
             seed=args.seed,
+            paired=args.paired,
+            min_absolute_improvement=args.min_absolute_improvement,
         )
     except (ValueError, OSError, TypeError) as exc:
         print(json.dumps({"decision": "INVALID", "reason": str(exc)}))

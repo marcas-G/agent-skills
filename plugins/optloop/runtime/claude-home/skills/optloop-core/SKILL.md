@@ -1,72 +1,21 @@
 ---
 name: optloop-core
-description: Operating model for one bounded repository optimization work session where Claude reconstructs context from `.optloop-runtime/`, makes one coherent optimization step, and persists a handoff for future work.
+description: Guide a bounded autonomous optimization research session, with objective fidelity, evidence-based decisions, durable continuity and recovery.
 ---
 
-## Objective
+A session is a unit of research progress, not a required sequence of operations. Reconstruct what is known, what is uncertain, and what is worth investigating next. Use the operator's objective as the criterion for usefulness.
 
-Complete one useful work session for unattended repository optimization. Do not
-assume hidden memory or outside coordination. Use `.optloop-runtime/` as the
-handoff medium.
+Keep the accepted state distinct from experiments. Preserve comparison validity, correctness constraints, provenance and evidence. The coordinating worker owns promotion and primary state. Persist important discoveries and decisions before leaving the session, including negative results, their limitations, and the next research direction.
 
-The session is successful when it:
+The runtime state schema and existing phases are a vocabulary for observability, not a workflow that must be followed in order. Reuse them when useful. Do not invent a successful outcome because a session ended normally. If a run was interrupted, reconcile the evidence and Git state first.
 
-- reconstructs state from disk,
-- decides the next useful action,
-- performs one coherent unit of work,
-- persists evidence and state,
-- records a clear `next_action`.
+## Optional tools
 
-## Required Bundled Tools
+Tools are under the installed skill's `scripts/` directory (normally `$HOME/.claude/skills/optloop-core/scripts/`):
 
-Use these support files from this skill directory:
+- `ensure_runtime_layout.py`: initialize missing runtime layout without discarding existing state.
+- `render_runtime_status.py`: inspect current durable state.
+- `research_context.py --limit 8`: bounded recent-attempt context; use `--query 'cache'` to retrieve matching older evidence.
+- `comparison_protocol.py capture ...` / `compare ...`: fingerprint explicitly declared evaluation inputs to detect protocol drift.
 
-- `scripts/ensure_runtime_layout.py` to create `.optloop-runtime/` when missing.
-- `scripts/render_runtime_status.py` to summarize durable state.
-- `scripts/session_start.py` for continuity context.
-- `scripts/session_stop.py` for session stop records.
-- `templates/default_state.json` as canonical initial state.
-- `examples/state-transitions.md` as phase guidance.
-- `references/work-session-handoff.md` when deciding how much work this session should do.
-
-## State Machine
-
-Use these phases in `.optloop-runtime/state.json`:
-
-- `uninitialized`
-- `discovering`
-- `designing-benchmark`
-- `repairing-environment`
-- `baselining`
-- `selecting-candidate`
-- `implementing-candidate`
-- `reviewing-candidate`
-- `running-benchmark`
-- `judging`
-- `accepting`
-- `committing`
-- `rejecting`
-- `rolling-back`
-- `recovering`
-- `blocked`
-
-Do not create a terminal `done` phase. A phase change should append an event to
-`.optloop-runtime/events.jsonl`.
-
-## Work Session Rules
-
-1. Read durable state before acting.
-2. Do not ask for human input.
-3. Do not defer benchmark, review, accept, reject, commit, or rollback judgment.
-4. Decide benchmark, review, accept, reject, commit, and rollback in this task context.
-5. Persist `next_action` before exiting.
-6. If blocked, record the blocker and the recovery direction.
-7. If no improvement is found, record the failed attempt and set `next_action`
-   to continued exploration instead of declaring completion.
-
-## Decision Scope
-
-Benchmark design, code review design, metric choice, candidate implementation,
-commit strategy, and rollback strategy are decisions to make from repository
-evidence. Use scripts when they help; do not treat bundled scripts as the only
-valid method.
+See [handoff](references/work-session-handoff.md) and [state examples](examples/state-transitions.md). These are support tools and references, not an alternative to project-specific research judgment.
