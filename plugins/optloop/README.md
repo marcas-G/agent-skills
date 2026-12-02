@@ -1,14 +1,15 @@
 # OptLoop
 
-Version: 0.3.0 (research quality and continuity update)
+Version: 0.5.0 (cross-platform agent runtime adapters)
 
-OptLoop keeps a Docker-hosted Claude Code worker running across bounded research sessions. The outer Python supervisor owns process and container lifecycle; the worker owns research decisions, experiments, evidence and handoffs. It is not a promise that every attempt improves the project.
+OptLoop keeps a selected Docker-hosted agent CLI running across bounded research sessions. The outer Python supervisor owns process and container lifecycle; the worker owns research decisions, experiments, evidence and handoffs. It is not a promise that every attempt improves the project.
 
 ## Quick start
 
-Install `optloop@shim` in Claude Code, or use the plugin's `bin/optloop` directly in a target Git repository. Requires Linux, macOS or WSL, Python 3.9+, Bash, Docker and an authenticated Claude CLI in the worker image.
+Install `optloop@shim` in Claude Code, or use the plugin's `bin/optloop` directly in a target Git repository. Requires Linux, macOS or WSL, Python 3.9+, Bash, Docker and valid credentials for the selected agent.
 
 ```bash
+optloop agent codex           # choose claude, codex, gemini, or opencode; default claude
 optloop init                  # prepare/validate configuration and runtime assets
 optloop goal "Reduce request latency without changing output semantics"
 optloop launch                # detached supervisor; initialization may still be pending
@@ -18,6 +19,38 @@ optloop stop
 ```
 
 `optloop start` runs the supervisor in the foreground. The Claude skill `/optloop:start-loop` invokes the detached launcher. `doctor` is diagnostic, not an initializer. `reset` clears outer supervisor state, logs and copied runtime home after stopping, but preserves `.optloop-runtime/` research evidence and does not reset Git.
+
+## Agent platforms
+
+| Runtime | Non-interactive interface | Typical environment credentials |
+|---|---|---|
+| Claude Code | `claude -p` | `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` |
+| Codex CLI | `codex exec` (prompt via stdin) | `OPENAI_API_KEY` or `CODEX_API_KEY` |
+| Gemini CLI | `gemini -p` | `GEMINI_API_KEY` or `GOOGLE_API_KEY` |
+| OpenCode v2 | `opencode run --standalone` | Provider-specific API keys |
+
+Set `optloop agent NAME` while stopped. With no argument it shows the selection. The default Dockerfile installs only the selected CLI. Its image label records the selected runtime and switching the agent invalidates the default-image cache. Set `execution.image` to an existing custom image if needed; ensure that image contains the selected executable and required utilities.
+
+The portable research instructions, skills, statistical tools and handoff state are shared by every platform. Claude Code retains its native plugin, skills and optional subagent definitions; the other CLIs currently use the standalone OptLoop CLI and the common research prompt and tools. Native plugin installation and native subagent mapping for those platforms are not implemented. These are CLI adapters, not API-provider wrappers.
+
+Configuration in `.optloop/config.json`:
+
+- `execution.agent`: selected runtime.
+- `execution.agent_command`: optional single executable path/name (not a shell command).
+- `execution.agent_model`: optional platform-specific model ID.
+- `execution.agent_allow_full_access`: explicitly opt in to the platform's unattended broad-permission mode when using a trusted disposable workspace. New non-Claude runtimes default to narrower permissions (Codex workspace-write, Gemini auto-edit, OpenCode native permission policy). Claude retains its legacy permission default for compatibility. Do not assume all operations are allowed by the narrower mode, especially in nested Docker sandboxes. Full-access modes weaken the agent's internal safeguards; Docker is not a complete boundary for untrusted code.
+- `execution.passthrough_env`: null uses the selected adapter's default credential/environment allowlist; an explicit list overrides it. API credentials must be set by the operator. Non-Claude platforms do not automatically copy host auth/config files.
+- `execution.agent_prompt`, `execution.agent_restart_delay_sec`, `execution.auto_start_agent`: platform-neutral settings; legacy `claude_*` keys remain fallback settings.
+
+Switching platforms resets the executable/model/permission overrides and the credential allowlist to defaults for the new selection, but preserves the objective and research evidence. Custom image settings remain unchanged. Separate persistent homes are used for each runtime; inactive homes are masked within the broad workspace mount. This limits accidental cross-platform credential exposure but does not make a hostile workspace safe. Manually provision platform-native authentication or configuration in the selected worker home if necessary. Review `optloop doctor` and `optloop status` for the current selection. Authentication prechecks are heuristics; the CLI itself decides whether credentials work.
+
+References: [Claude Code CLI](https://code.claude.com/docs/en/cli-reference), [Codex non-interactive mode](https://developers.openai.com/codex/noninteractive), [Gemini headless mode](https://geminicli.com/docs/cli/headless/), [OpenCode CLI](https://opencode.ai/docs/cli/commands).
+
+## Supervisor architecture
+
+`scripts/optloop.py` is the CLI entrypoint. The host implementation is split into configuration/paths (`optloop_config.py`), runtime assets/authentication (`optloop_auth.py`), Docker ownership and workers (`optloop_docker.py`), observation/history (`optloop_observation.py`), and lifecycle commands (`optloop_supervisor.py`). The provider-neutral worker loop is `runtime/research/worker_loop.py`. `scripts/optloop_adapters.py` maps platform-specific argv, credential allowlists, and private-home paths. The worker passes the shared research instructions, objective and bounded historical context to every fresh session, without relying on vendor session IDs.
+
+A non-root POSIX host defaults to its own numeric UID/GID for the container to keep bind mounts and private runtime files writable. Override with `execution.user` when necessary. Root hosts keep the image's default identity unless explicitly configured; prepare writable mounts for a non-root worker. Startup verifies access before launching the model. A custom image must support the configured user, Python, Bash/sh, Git and process utilities.
 
 ## Ownership and concurrency
 
@@ -56,12 +89,14 @@ Subagents inherit the selected parent model. They are optional investigation and
   },
   "execution": {
     "mode": "docker",
-    "auto_start_claude": true,
-    "claude_command": "claude",
-    "claude_skip_permissions": true,
+    "agent": "codex",
+    "auto_start_agent": true,
+    "agent_command": "",
+    "agent_model": "",
+    "agent_allow_full_access": false,
     "auth_precheck_mode": "warn",
-    "claude_restart_delay_sec": 15,
-    "passthrough_env": ["ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL"]
+    "agent_restart_delay_sec": 15,
+    "passthrough_env": null
   }
 }
 ```
@@ -83,4 +118,4 @@ Stop the old supervisor and remove its old project containers using the previous
 
 ## Verification
 
-Tests cover statistical acceptance, bundled runtime paths, supervisor lock/atomic state and ownership checks. Actual Docker, Claude authentication, resource limits and long-running behavior require integration tests with a real worker. Do not claim those are validated solely because unit tests pass.
+Tests cover statistical acceptance, bundled runtime paths, supervisor lock/atomic state and ownership checks. CI includes adapter contract tests, real Docker lifecycle tests using fake CLIs for all four platforms (no model calls), and independent jobs that build each selected real CLI image and inspect its CLI. Authenticated model execution, tool permissions, long-duration behavior and research effectiveness require separate live tests. Do not infer those results from credential-free checks.

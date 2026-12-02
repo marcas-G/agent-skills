@@ -1,4 +1,4 @@
-ARG OPTLOOP_BASE_IMAGE=node:20-bookworm-slim
+ARG OPTLOOP_BASE_IMAGE=node:22-bookworm-slim
 FROM ${OPTLOOP_BASE_IMAGE}
 
 ENV DEBIAN_FRONTEND=noninteractive
@@ -19,9 +19,16 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # Compatibility alias for projects that invoke `python`.
 RUN ln -sf /usr/bin/python3 /usr/local/bin/python
 
-# Install Claude Code CLI globally.
+# Install only the selected agent runtime.
+ARG OPTLOOP_AGENT=claude
 RUN if [ -n "$OPTLOOP_NPM_REGISTRY" ]; then npm config set registry "$OPTLOOP_NPM_REGISTRY"; fi && \
-    npm install -g @anthropic-ai/claude-code
+    case "$OPTLOOP_AGENT" in \
+      claude) package=@anthropic-ai/claude-code ;; \
+      codex) package=@openai/codex ;; \
+      gemini) package=@google/gemini-cli ;; \
+      opencode) package=@opencode/cli ;; \
+      *) exit 2 ;; \
+    esac && npm install -g "$package"
 
 RUN mkdir -p /home/node/.claude /tmp/optloop-home /workspace && \
     chown -R node:node /home/node /tmp/optloop-home /workspace
@@ -30,4 +37,4 @@ USER node
 WORKDIR /workspace
 
 ENTRYPOINT ["/usr/bin/tini", "--"]
-CMD ["bash", "-lc", "set -eu; mkdir -p /opt/optloop-home/.claude /tmp/optloop-home/.claude /home/node/.claude /workspace/.optloop/runtime/home/.claude; exec tail -f /dev/null"]
+CMD ["sleep", "infinity"]

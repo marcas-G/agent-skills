@@ -18,7 +18,7 @@ Understand the system, investigate causes, propose hypotheses, and test them usi
 
 ## Continuity
 
-Reconstruct state from the repository, .optloop-runtime/state.json, recent events, prior attempts and current benchmark/review definitions. The installed support tools help with initialization and historical context. Use them when appropriate; they are not a prescribed research algorithm.
+Reconstruct state from the repository, .optloop-runtime/state.json, recent events, prior attempts and current benchmark/review definitions. The shared support tools under `$HOME/.optloop/skills/` help with initialization and historical context. The worker provides the objective and recent evidence at each session boundary. Platform-native helpers, if available, are optional. Use them when appropriate; they are not a prescribed research algorithm.
 
 Complete a coherent unit of work, persist evidence, decisions, limitations and a useful next action, then exit. If interrupted, reconcile actual Git state with recorded decisions before starting new work. Preserve any pre-existing human changes and avoid destructive resets of the main checkout. Do not ask for interactive input from a detached worker; record blockers and a recovery direction.
 

@@ -10,7 +10,9 @@ from unittest.mock import patch
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 sys.path.insert(0, str(SCRIPTS))
-import optloop
+import optloop_config as config
+import optloop_docker as docker
+import optloop_supervisor as supervisor
 from supervisor_support import atomic_json, repository_lock, lock_is_held, tail_text, SupervisorBusy
 
 
@@ -19,72 +21,79 @@ class SupervisorTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             repo = Path(root)
             subprocess.run(["git", "init", "-q", str(repo)], check=True)
-            optloop.cmd_goal(repo, "Reduce p95 latency without changing output semantics.")
-            cfg = optloop.load_config(repo)
+            supervisor.cmd_goal(repo, "Reduce p95 latency without changing output semantics.")
+            cfg = config.load_config(repo)
             cfg["execution"]["claude_prompt"] = "Measure the import path."
-            prompt = optloop.claude_prompt_text(cfg)
+            prompt = config.agent_prompt_text(cfg)
             self.assertIn("Reduce p95 latency", prompt)
             self.assertIn("Measure the import path.", prompt)
             self.assertIn("durable state", prompt)
-            with repository_lock(optloop.state_paths(repo)["runner_lock"]):
+            with repository_lock(config.state_paths(repo)["runner_lock"]):
                 with self.assertRaises(SupervisorBusy):
-                    optloop.cmd_goal(repo, "Different goal")
-            self.assertIn("Reduce p95 latency", optloop.load_config(repo)["research"]["objective"])
+                    supervisor.cmd_goal(repo, "Different goal")
+            self.assertIn("Reduce p95 latency", config.load_config(repo)["research"]["objective"])
 
     def test_resume_preserves_research_evidence(self):
         with tempfile.TemporaryDirectory() as root:
             repo = Path(root)
             state = repo / ".optloop-runtime" / "state.json"
             atomic_json(state, {"stop_requested": True, "accepted_count": 7, "next_action": "review blocker"})
-            optloop.cmd_resume(repo)
+            supervisor.cmd_resume(repo)
             self.assertEqual(json.loads(state.read_text()), {"stop_requested": False,
                             "accepted_count": 7, "next_action": "review blocker"})
 
     def test_pause_status_is_distinct_from_worker_failure(self):
-        self.assertEqual(optloop.resolve_worker_state_from_logs("alive", [
+        self.assertEqual(docker.resolve_worker_state_from_logs("alive", [
             "[t] cycle_start container=a", "[t] research_paused container=a"]), "research_paused")
-        self.assertEqual(optloop.resolve_worker_state_from_logs("alive", [
+        self.assertEqual(docker.resolve_worker_state_from_logs("alive", [
             "[t] research_paused container=a", "[t] cycle_start container=a"]), "alive")
-        self.assertEqual(optloop.resolve_worker_state_from_logs("missing", [
+        self.assertEqual(docker.resolve_worker_state_from_logs("missing", [
             "[t] research_paused container=a"]), "missing")
+
+    def test_default_container_user_matches_nonroot_host(self):
+        cfg = copy.deepcopy(config.DEFAULT_CONFIG)
+        with patch.object(docker.os, "getuid", return_value=1234), patch.object(docker.os, "getgid", return_value=2345):
+            self.assertEqual(docker.runtime_user(cfg), "1234:2345")
+        cfg["execution"]["user"] = "1000:1000"
+        self.assertEqual(docker.runtime_user(cfg), "1000:1000")
 
     def test_project_identity_includes_path(self):
         with tempfile.TemporaryDirectory() as root:
             a = Path(root) / "a" / "project"
             b = Path(root) / "b" / "project"
-            self.assertNotEqual(optloop.runtime_container_name(a), optloop.runtime_container_name(b))
-            self.assertNotEqual(optloop.default_project_image(a), optloop.default_project_image(b))
+            self.assertNotEqual(config.runtime_container_name(a), config.runtime_container_name(b))
+            self.assertNotEqual(config.default_project_image(a), config.default_project_image(b))
 
     def test_unowned_container_is_never_removed(self):
         with tempfile.TemporaryDirectory() as root:
             repo = Path(root)
-            with patch.object(optloop, "run", return_value=subprocess.CompletedProcess([], 0, "abc another-project\n", "")) as run:
-                with self.assertRaises(optloop.OptLoopError):
-                    optloop.remove_owned_container(repo, "same-name")
+            with patch.object(docker, "run", return_value=subprocess.CompletedProcess([], 0, "abc another-project\n", "")) as run:
+                with self.assertRaises(config.OptLoopError):
+                    docker.remove_owned_container(repo, "same-name")
                 self.assertEqual(run.call_count, 1)
 
     def test_owned_container_removed_by_id(self):
         with tempfile.TemporaryDirectory() as root:
             repo = Path(root)
-            result = subprocess.CompletedProcess([], 0, f"abc {optloop.repo_key(repo)}\n", "")
-            with patch.object(optloop, "run", return_value=result) as run:
-                optloop.remove_owned_container(repo, "owned-name")
+            result = subprocess.CompletedProcess([], 0, f"abc {config.repo_key(repo)}\n", "")
+            with patch.object(docker, "run", return_value=result) as run:
+                docker.remove_owned_container(repo, "owned-name")
                 self.assertEqual(run.call_args_list[-1].args[0], ["docker", "rm", "-f", "abc"])
 
     def test_parallel_shared_workspace_is_rejected(self):
-        cfg = copy.deepcopy(optloop.DEFAULT_CONFIG)
+        cfg = copy.deepcopy(config.DEFAULT_CONFIG)
         cfg["loop"]["parallel_candidates"] = 2
-        with self.assertRaises(optloop.OptLoopError):
-            optloop.validate_config(cfg)
+        with self.assertRaises(config.OptLoopError):
+            config.validate_config(cfg)
 
     def test_corrupt_config_fails_closed(self):
         with tempfile.TemporaryDirectory() as root:
             repo = Path(root)
-            path = optloop.state_paths(repo)["config"]
+            path = config.state_paths(repo)["config"]
             path.parent.mkdir()
             path.write_text("{not valid", encoding="utf-8")
-            with self.assertRaises(optloop.OptLoopError):
-                optloop.load_config(repo)
+            with self.assertRaises(config.OptLoopError):
+                config.load_config(repo)
             self.assertEqual(path.read_text(encoding="utf-8"), "{not valid")
 
     def test_lock_contention_and_release(self):
@@ -117,8 +126,8 @@ class SupervisorTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             repo = Path(root)
             subprocess.run(["git", "init", "-q", str(repo)], check=True)
-            optloop.ensure_git_excludes(repo)
-            optloop.ensure_git_excludes(repo)
+            config.ensure_git_excludes(repo)
+            config.ensure_git_excludes(repo)
             for name in (".optloop/config.json", ".optloop-runtime/state.json"):
                 proc = subprocess.run(["git", "-C", str(repo), "check-ignore", name],
                                       capture_output=True, text=True)

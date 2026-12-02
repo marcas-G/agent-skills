@@ -9,7 +9,7 @@ from research_context import render_context
 
 
 def main() -> int:
-    root = Path(os.environ.get("CLAUDE_PROJECT_DIR") or Path.cwd()).resolve()
+    root = Path((os.environ.get("OPTLOOP_PROJECT_DIR") or os.environ.get("CLAUDE_PROJECT_DIR")) or Path.cwd()).resolve()
     ensure_layout(root)
     print(render_context(root, limit=6))
     return 0

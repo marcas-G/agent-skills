@@ -76,5 +76,31 @@ jobs:
       - name: Test OptLoop supervisor and research tools
         run: |
           python -m unittest discover -s plugins/optloop/tests -v
-          python -m unittest discover -s plugins/optloop/runtime/claude-home/skills/optloop-core/tests -v
-          python -m unittest discover -s plugins/optloop/runtime/claude-home/skills/statistical-acceptance/tests -v
+          python -m unittest discover -s plugins/optloop/runtime/research/skills/optloop-core/tests -v
+          python -m unittest discover -s plugins/optloop/runtime/research/skills/statistical-acceptance/tests -v
+      - name: Smoke test Docker lifecycle without model credentials
+        timeout-minutes: 10
+        run: |
+          docker pull python:3.11-slim
+          python plugins/optloop/tests/docker_smoke.py
+
+  agent-cli:
+    name: Agent CLI (${{ matrix.agent }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        agent: [claude, codex, gemini, opencode]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the selected runtime and inspect its CLI
+        run: |
+          docker build --build-arg OPTLOOP_AGENT=${{ matrix.agent }} -t optloop-cli:${{ matrix.agent }} -f plugins/optloop/docker/Dockerfile.example plugins/optloop/docker
+          docker run --rm --network none optloop-cli:${{ matrix.agent }} ${{ matrix.agent }} --version
+          case "${{ matrix.agent }}" in
+            codex) docker run --rm --network none optloop-cli:codex codex exec --help > cli-help.txt; grep -q -- --sandbox cli-help.txt; grep -q -- --dangerously-bypass-approvals-and-sandbox cli-help.txt ;;
+            opencode) docker run --rm --network none optloop-cli:opencode opencode run --help > cli-help.txt; grep -q -- --standalone cli-help.txt; grep -q -- --auto cli-help.txt ;;
+            claude) docker run --rm --network none optloop-cli:claude claude --help > cli-help.txt; grep -q -- --print cli-help.txt; grep -q -- --dangerously-skip-permissions cli-help.txt ;;
+            gemini) docker run --rm --network none optloop-cli:gemini gemini --help > cli-help.txt; grep -q -- --prompt cli-help.txt; grep -q -- --approval-mode cli-help.txt ;;
+          esac
