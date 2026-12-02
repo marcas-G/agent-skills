@@ -24,7 +24,7 @@ as authoritative.
 
 Before acting:
 
-1. Run `python3 .claude/skills/optloop-core/scripts/ensure_runtime_layout.py`.
+1. Run `python3 "$HOME/.claude/skills/optloop-core/scripts/ensure_runtime_layout.py"`.
 2. Read `.optloop-runtime/state.json`.
 3. Read the tail of `.optloop-runtime/events.jsonl`.
 4. Inspect `git status`.

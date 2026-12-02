@@ -15,10 +15,8 @@ class RuntimeLayoutTests(unittest.TestCase):
     def test_layout_creation(self):
         with tempfile.TemporaryDirectory() as td:
             repo = Path(td)
-            claude_skill_dir = repo / ".claude" / "skills" / "optloop-core" / "templates"
-            claude_skill_dir.mkdir(parents=True)
-            default_state = Path(__file__).resolve().parents[1] / "templates" / "default_state.json"
-            (claude_skill_dir / "default_state.json").write_text(default_state.read_text(encoding="utf-8"), encoding="utf-8")
+            # Worker assets live outside the target repository, not in its .claude directory.
+            self.assertFalse((repo / ".claude").exists())
             subprocess.run([sys.executable, str(ENSURE_SCRIPT), "--root", str(repo)], check=True)
             runtime = repo / ".optloop-runtime"
             self.assertTrue((runtime / "state.json").exists())

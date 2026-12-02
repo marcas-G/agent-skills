@@ -69,3 +69,12 @@ jobs:
               assert Path(path).is_file(), path
           print("PASS: standalone skills and marketplace structure")
           PY
+      - name: Validate OptLoop shell and Python entrypoints
+        run: |
+          for script in plugins/optloop/bin/*; do bash -n "$script"; done
+          python -m compileall -q plugins/optloop
+      - name: Test OptLoop supervisor and research tools
+        run: |
+          python -m unittest discover -s plugins/optloop/tests -v
+          python -m unittest discover -s plugins/optloop/runtime/claude-home/skills/optloop-core/tests -v
+          python -m unittest discover -s plugins/optloop/runtime/claude-home/skills/statistical-acceptance/tests -v

@@ -22,4 +22,4 @@ variable references.
 
 - Do not inspect repository files before launching.
 - Do not diagnose benchmark readiness before launching.
-- Report only whether the background launch succeeded.
+- Report whether the supervisor acquired its lock. Initialization and worker readiness are separate; use status to check them.

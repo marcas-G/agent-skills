@@ -35,10 +35,7 @@ Write under `.optloop-runtime/attempts/<attempt-id>/`:
 
 ## Decision Ownership
 
-You may decide that the candidate should be accepted, rejected, retried, or
-blocked. If you accept, record why the benchmark and review evidence are enough.
-If you reject, undo candidate edits when practical and record why. If blocked,
-record the exact blocker and the next suggested action.
+Recommend accept, reject, retry, or blocked with evidence. The coordinating worker owns final promotion, accepted baseline updates, and authoritative research state. Do not modify those from a candidate worktree. Return the candidate revision, artifact locations, measured results and rollback information to the caller; a worktree-local file is not automatically durable in the main checkout. Do not change the evaluation protocol to favor the candidate.
 
 ## Constraints
 
