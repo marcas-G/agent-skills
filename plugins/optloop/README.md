@@ -1,6 +1,6 @@
 # OptLoop
 
-Version: 0.3.0 (research quality and continuity update)
+Version: 0.4.0 (modular supervisor and integration testing)
 
 OptLoop keeps a Docker-hosted Claude Code worker running across bounded research sessions. The outer Python supervisor owns process and container lifecycle; the worker owns research decisions, experiments, evidence and handoffs. It is not a promise that every attempt improves the project.
 
@@ -18,6 +18,12 @@ optloop stop
 ```
 
 `optloop start` runs the supervisor in the foreground. The Claude skill `/optloop:start-loop` invokes the detached launcher. `doctor` is diagnostic, not an initializer. `reset` clears outer supervisor state, logs and copied runtime home after stopping, but preserves `.optloop-runtime/` research evidence and does not reset Git.
+
+## Supervisor architecture
+
+`scripts/optloop.py` is the CLI entrypoint. The host implementation is split into configuration/paths (`optloop_config.py`), runtime assets/authentication (`optloop_auth.py`), Docker ownership and workers (`optloop_docker.py`), observation/history (`optloop_observation.py`), and lifecycle commands (`optloop_supervisor.py`). The worker process loop is an ordinary shell file in the installed runtime, not an embedded Python string.
+
+A non-root POSIX host defaults to its own numeric UID/GID for the container to keep bind mounts and private runtime files writable. Override with `execution.user` when necessary. Root hosts keep the image's default identity unless explicitly configured; prepare writable mounts for a non-root worker. Startup verifies access before launching the model. A custom image must support the configured user, Python, Bash/sh, Git and process utilities.
 
 ## Ownership and concurrency
 
