@@ -8,18 +8,17 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 EXPECTED = {
-    "plain", "termcard", "cross-domain-exploration", "req-collect",
+    "plain", "cross-domain-exploration", "req-collect",
     "fractal", "refactor-agent", "test-enforcer", "optloop",
 }
 NATIVE = {
-    "plain": "plainkit", "termcard": "plainkit",
+    "plain": "plainkit",
     "cross-domain-exploration": "plainkit", "req-collect": "req-collector",
     "fractal": "fractal", "refactor-agent": "refactor-agent",
     "test-enforcer": "test-enforcer", "optloop": "optloop",
 }
 DIRECT = {
     "plain": "plugins/plainkit/skills/plain",
-    "termcard": "plugins/plainkit/skills/termcard",
     "cross-domain-exploration": "plugins/plainkit/skills/cross-domain-exploration",
     "req-collect": "plugins/req-collector/skills/req-collect",
 }
@@ -56,7 +55,7 @@ def load_frontmatter(path):
 catalog = yaml.safe_load((ROOT / "catalog.yaml").read_text(encoding="utf-8"))
 require(catalog.get("schema_version") == 1, "Unexpected schema version")
 records = catalog.get("skills", [])
-require(isinstance(records, list) and len(records) == 8, "Expected 8 catalog entries")
+require(isinstance(records, list) and len(records) == 7, "Expected 7 catalog entries")
 found = set()
 for row in records:
     if not isinstance(row, dict):
@@ -79,6 +78,9 @@ for row in records:
     require(isinstance(front.get("description"), str) and bool(front["description"]), f"{name}: missing description")
 
 require(found == EXPECTED, "Skill IDs missing from catalog")
+require({p.parent.name for p in (ROOT / "skills").glob("*/SKILL.md")} == EXPECTED,
+        "Portable skill directories do not match catalog")
+require(not (ROOT / "plugins/plainkit/skills/termcard").exists(), "Legacy termcard skill still present")
 
 for category in CATEGORIES:
     require((ROOT / "categories" / (category + ".md")).is_file(), f"Missing category {category}")

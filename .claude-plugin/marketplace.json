@@ -10,7 +10,7 @@
     {
       "name": "plainkit",
       "source": "./plugins/plainkit",
-      "description": "Plain-language explanation, terminology unpacking, and open-ended cross-domain exploration."
+      "description": "Reader-adapted explanation and terminology unpacking, plus open-ended cross-domain exploration."
     },
     {
       "name": "req-collector",

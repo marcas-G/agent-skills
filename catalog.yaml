@@ -1,6 +1,6 @@
 schema_version: 1
-catalog_version: '0.2.0'
-updated_at: '2026-11-16'
+catalog_version: '0.3.0'
+updated_at: '2026-12-02'
 owner: marcas-G
 principles:
   - '只索引通用能力；不复制或修改项目内部技能'
@@ -10,8 +10,8 @@ skills:
   - id: plain
     category: reasoning
     kind: skill
-    description: '把专业内容翻译到读者已有知识空间，保留机制和边界'
-    triggers: ['说人话', '解释这段', '用我懂的领域讲']
+    description: '把专业内容与术语映射到读者已有知识空间，解释机制、命名误导和边界'
+    triggers: ['说人话', '解释这段', '用我懂的领域讲', '术语卡', '讲本质']
     repository: marcas-G/agent-skills
     branch: main
     source_path: skills/plain/SKILL.md
@@ -19,21 +19,7 @@ skills:
     provenance_repository: marcas-G/plainkit
     entrypoint: plain
     prerequisites: ['Claude Code 或兼容 Skills 的 Agent', '用户状态目录可写（长期记忆模式）']
-    version: '0.1.0 (plugin manifest; skill 文内记载 v0.1.1)'
-    status: bundled-not-runtime-verified
-  - id: termcard
-    category: reasoning
-    kind: skill
-    description: '术语五格解构：机制、来历、误导、重建、边界'
-    triggers: ['术语是什么意思', '为什么叫这个', '术语卡']
-    repository: marcas-G/agent-skills
-    branch: main
-    source_path: skills/termcard/SKILL.md
-    native_plugin_path: plugins/plainkit
-    provenance_repository: marcas-G/plainkit
-    entrypoint: termcard
-    prerequisites: ['Claude Code 或兼容 Skills 的 Agent', '用户术语库可写（长期积累模式）']
-    version: '0.1.0 (plugin manifest)'
+    version: '0.2.0'
     status: bundled-not-runtime-verified
   - id: cross-domain-exploration
     category: reasoning

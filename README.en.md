@@ -2,7 +2,7 @@
 
 [简体中文](README.md) | **English**
 
-A consolidated, installable collection of reusable Agent Skills: **8 portable Agent Skills** and **6 complete Claude Code plugins**, with their actual source files in this repository.
+A consolidated, installable collection of reusable Agent Skills: **7 portable Agent Skills** and **6 complete Claude Code plugins**, with their actual source files in this repository.
 
 > Claude Code Marketplace installs native commands, hooks and plugin runtimes. Other assistants consume standardized `SKILL.md` directories with a cross-platform installer. Skill discovery does **not** imply that Claude-specific enforcement or background services work natively elsewhere.
 
@@ -10,8 +10,7 @@ A consolidated, installable collection of reusable Agent Skills: **8 portable Ag
 
 | Skill | Purpose | Native Claude plugin | Portable delivery |
 |---|---|---|---|
-| [plain](skills/plain/SKILL.md) | Explain specialized content in familiar terms | `plainkit` | Instruction Skill |
-| [termcard](skills/termcard/SKILL.md) | Unpack terminology into five structured questions | `plainkit` | Instruction Skill |
+| [plain](skills/plain/SKILL.md) | Reader-adapted explanation, conceptual bridges, and terminology unpacking | `plainkit` | Instruction Skill |
 | [cross-domain-exploration](skills/cross-domain-exploration/SKILL.md) | Search other disciplines for unexpected, useful ideas | `plainkit` | Instruction Skill |
 | [req-collect](skills/req-collect/SKILL.md) | Stateful requirements interviews | `req-collector` | Skill plus references |
 | [fractal](skills/fractal/SKILL.md) | Recursive requirements-driven systems engineering | `fractal` | Workflow adapter, optional scripts |
@@ -37,7 +36,7 @@ Inside Claude Code:
 
 Install only the packages you need. The Marketplace index is [`.claude-plugin/marketplace.json`](.claude-plugin/marketplace.json); executable plugin packages live under `plugins/`. The original commands, agents, scripts, hooks and skills are bundled together where required.
 
-- `plainkit` provides three skills in one plugin.
+- `plainkit` provides two skills in one plugin.
 - `fractal` and `test-enforcer` rely on Claude Code hooks and Python to enforce gates.
 - `optloop` requires bash, Python, Docker, an authenticated Claude CLI inside workers and suitable permissions; installing it does not start the service.
 - Local user state, credentials and secrets are not included.
@@ -58,7 +57,7 @@ python3 scripts/install.py --agent opencode --scope user
 python3 scripts/install.py --agent cursor --scope project --target /path/to/project
 
 # Install only selected skills
-python3 scripts/install.py --agent codex --only plain termcard cross-domain-exploration
+python3 scripts/install.py --agent codex --only plain cross-domain-exploration
 
 # Preview, update or omit optional runtime payloads
 python3 scripts/install.py --agent universal --dry-run
@@ -87,7 +86,7 @@ agent-skills/
 ├── plugins/                         # full original plugin packages
 │   ├── plainkit/ req-collector/ fractal/
 │   └── refactor-agent/ test-enforcer/ optloop/
-├── skills/                          # 8 standard, portable SKILL.md entries
+├── skills/                          # 7 standard, portable SKILL.md entries
 ├── scripts/install.py               # Python cross-agent installer
 ├── scripts/check_catalog.py         # structure/manifest validation
 ├── tests/                            # installer tests
@@ -101,7 +100,9 @@ agent-skills/
 
 ## Portability and enforcement boundaries
 
-The first four portable skills preserve their original instructions and supporting files. The four complex ones use **portable workflow adapters**. For these, the installer also bundles the related complete native plugin under each installed skill's `_plugin/` directory by default; use `--no-runtime` to omit it.
+The former `termcard` skill is now part of `plain`. After updating `plain`, users with a separately installed `termcard` may manually remove its old skill directory; keep their personal terminology notes.
+
+Three portable skills provide direct instructions and supporting files. The four complex ones use **portable workflow adapters**. For these, the installer also bundles the related complete native plugin under each installed skill's `_plugin/` directory by default; use `--no-runtime` to omit it.
 
 On non-Claude agents, hook-based enforcement, automatic command registration, native subagents and background worker lifecycle are **not automatically transferred**. You can invoke bundled scripts explicitly in an appropriate environment, but do not describe unexecuted checks as completed.
 
@@ -115,6 +116,6 @@ python3 scripts/check_catalog.py
 python3 -m unittest discover -s tests -v
 ```
 
-CI checks Marketplace metadata, the eight skill entries, bundled plugin assets and installer behavior. Passing these checks does **not** certify installation or native operation on every agent.
+CI checks Marketplace metadata, the seven skill entries, bundled plugin assets and installer behavior. Passing these checks does **not** certify installation or native operation on every agent.
 
 See [SOURCES.md](SOURCES.md) for original repositories, copied scope, public/private provenance and licensing. Project-specific skills are intentionally left in their original projects, unchanged.

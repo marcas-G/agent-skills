@@ -4,12 +4,12 @@ Portable skills follow the `SKILL.md` directory convention, while the Claude Cod
 
 | Agent | User skill directory | Project skill directory | Mode |
 |---|---|---|---|
-| Claude Code | `~/.claude/skills` | `.claude/skills` | 8 portable skills; also 6 native Marketplace plugins |
-| Codex | `~/.agents/skills` | `.agents/skills` | 8 portable skills |
-| Cursor | `~/.cursor/skills` | `.cursor/skills` | 8 portable skills; `.agents/skills` also recognized |
-| OpenCode | `~/.config/opencode/skills` | `.opencode/skills` | 8 portable skills; `.agents/skills` also recognized |
-| Gemini CLI | `~/.gemini/skills` | `.gemini/skills` | 8 portable skills; `.agents/skills` also recognized |
-| GitHub Copilot CLI | `~/.copilot/skills` | `.github/skills` | 8 portable skills; `.agents/skills` also recognized |
+| Claude Code | `~/.claude/skills` | `.claude/skills` | 7 portable skills; also 6 native Marketplace plugins |
+| Codex | `~/.agents/skills` | `.agents/skills` | 7 portable skills |
+| Cursor | `~/.cursor/skills` | `.cursor/skills` | 7 portable skills; `.agents/skills` also recognized |
+| OpenCode | `~/.config/opencode/skills` | `.opencode/skills` | 7 portable skills; `.agents/skills` also recognized |
+| Gemini CLI | `~/.gemini/skills` | `.gemini/skills` | 7 portable skills; `.agents/skills` also recognized |
+| GitHub Copilot CLI | `~/.copilot/skills` | `.github/skills` | 7 portable skills; `.agents/skills` also recognized |
 
 `python3 scripts/install.py --agent universal` puts portable skills at `~/.agents/skills`, suitable for Codex, Cursor, OpenCode, Gemini CLI and Copilot. For Claude Code's native plugin commands/hooks, install through the Marketplace instead. To install into project workspace, use `--scope project`, or add `--target /path/to/project`.
 

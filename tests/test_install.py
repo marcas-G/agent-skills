@@ -28,6 +28,13 @@ class InstallerTests(unittest.TestCase):
                                    "--target", temp, "--only", "plain", "--force")
             self.assertEqual(replace.returncode, 0, replace.stderr)
 
+    def test_termcard_is_not_a_separate_skill(self):
+        r = self.run_cli("--list")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(len(r.stdout.splitlines()), 7)
+        self.assertIn("plain", r.stdout.splitlines())
+        self.assertNotIn("termcard", r.stdout.splitlines())
+
     def test_dry_run_never_writes(self):
         with tempfile.TemporaryDirectory() as temp:
             r = self.run_cli("--agent", "gemini", "--scope", "user",
@@ -47,9 +54,9 @@ class InstallerTests(unittest.TestCase):
         for agent, relative in paths.items():
             with self.subTest(agent=agent), tempfile.TemporaryDirectory() as temp:
                 r = self.run_cli("--agent", agent, "--scope", "project",
-                                 "--target", temp, "--only", "termcard", "--no-runtime")
+                                 "--target", temp, "--only", "plain", "--no-runtime")
                 self.assertEqual(r.returncode, 0, r.stderr)
-                self.assertTrue((Path(temp) / relative / "termcard" / "SKILL.md").is_file())
+                self.assertTrue((Path(temp) / relative / "plain" / "SKILL.md").is_file())
 
 
 if __name__ == "__main__":

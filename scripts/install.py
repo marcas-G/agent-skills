@@ -12,7 +12,7 @@ import sys
 
 HERE = Path(__file__).resolve().parents[1]
 SKILLS = (
-    "plain", "termcard", "cross-domain-exploration", "req-collect",
+    "plain", "cross-domain-exploration", "req-collect",
     "fractal", "refactor-agent", "test-enforcer", "optloop",
 )
 RUNTIME = {
