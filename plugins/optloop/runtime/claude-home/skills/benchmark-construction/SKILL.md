@@ -71,3 +71,7 @@ for candidate in (ROOT, ROOT / "src"):
 ```
 
 Use the equivalent local bootstrap for other ecosystems when needed.
+
+## Comparison validity
+
+Define a research question, baseline revision, measured workload, evaluation protocol and acceptance criterion before evaluating a candidate. Freeze these across a comparison. If the protocol changes, record why, version the manifest, and rerun the baseline rather than comparing incompatible measurements. Treat correctness and real user outcomes as constraints, not as benchmark shortcuts. For noisy, dependent, paired or repeatedly inspected results, choose a statistical method consistent with the sampling design. Preserve negative results and limitations.

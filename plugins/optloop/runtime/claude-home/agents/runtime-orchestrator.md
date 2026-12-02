@@ -22,7 +22,7 @@ the handoff, then exit.
 Before planning, run:
 
 ```bash
-python3 .claude/skills/optloop-core/scripts/ensure_runtime_layout.py
+python3 "$HOME/.claude/skills/optloop-core/scripts/ensure_runtime_layout.py"
 ```
 
 Then read:

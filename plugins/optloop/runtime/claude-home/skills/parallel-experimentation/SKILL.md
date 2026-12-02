@@ -21,3 +21,7 @@ be explicit. Do not defer candidate judgment or merge discipline.
 ## Bundled Reference
 
 - `examples/worktree-layout.md`
+
+## Ownership boundary
+
+The host supervisor currently supports one worker per writable research workspace. Within that worker, independent candidate worktrees may be useful, but they must not share mutable research state, compete for measured resources in a way that invalidates comparisons, or promote changes independently. The coordinating worker reconciles candidate revisions and evidence into the primary research state. Do not equate Docker process count with isolated experiments.

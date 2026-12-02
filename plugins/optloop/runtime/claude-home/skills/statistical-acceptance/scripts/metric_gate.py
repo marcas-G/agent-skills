@@ -26,7 +26,6 @@ def bootstrap_means(samples: list[float], iterations: int, seed: int) -> list[fl
     for _ in range(iterations):
         draw = [samples[rnd.randrange(n)] for _ in range(n)]
         out.append(mean(draw))
-    out.sort()
     return out
 
 
@@ -47,8 +46,8 @@ def quantile(sorted_values: list[float], q: float) -> float:
 
 
 def relative_improvement(baseline_mean: float, candidate_mean: float, direction: str) -> float:
-    if baseline_mean == 0:
-        return 0.0
+    if baseline_mean <= 0:
+        raise ValueError("relative improvement requires a positive baseline")
     if direction == "lower":
         return (baseline_mean - candidate_mean) / baseline_mean
     if direction == "higher":
@@ -57,6 +56,14 @@ def relative_improvement(baseline_mean: float, candidate_mean: float, direction:
 
 
 def decide(baseline: list[float], candidate: list[float], direction: str, min_relative_improvement: float, confidence: float, iterations: int, seed: int) -> dict[str, Any]:
+    if direction not in {"lower", "higher"}:
+        raise ValueError("invalid metric direction")
+    if not math.isfinite(min_relative_improvement) or min_relative_improvement < 0:
+        raise ValueError("minimum relative improvement must be finite and nonnegative")
+    if not 0 < confidence < 1 or iterations < 100:
+        raise ValueError("confidence must be between 0 and 1; use at least 100 bootstrap draws")
+    if not all(math.isfinite(x) for x in baseline + candidate):
+        raise ValueError("samples must be finite")
     if len(baseline) < 2 or len(candidate) < 2:
         return {
             "decision": "RERUN",
@@ -65,6 +72,13 @@ def decide(baseline: list[float], candidate: list[float], direction: str, min_re
             "candidate_samples": len(candidate)
         }
 
+    if min(baseline) <= 0:
+        return {
+            "decision": "RERUN",
+            "reason": "relative-improvement-requires-positive-baseline-samples",
+            "baseline_samples": len(baseline),
+            "candidate_samples": len(candidate),
+        }
     baseline_mean = mean(baseline)
     candidate_mean = mean(candidate)
     baseline_boot = bootstrap_means(baseline, iterations, seed)
@@ -87,7 +101,7 @@ def decide(baseline: list[float], candidate: list[float], direction: str, min_re
     rel_point = relative_improvement(baseline_mean, candidate_mean, direction)
 
     favorable = diff_ci[0] > 0 and rel_ci[0] >= min_relative_improvement
-    unfavorable = diff_ci[1] < 0 or rel_ci[1] < 0
+    unfavorable = diff_ci[1] <= 0 or rel_ci[1] < min_relative_improvement
 
     if favorable:
         decision = "ACCEPT"
@@ -119,7 +133,10 @@ def decide(baseline: list[float], candidate: list[float], direction: str, min_re
         "relative_improvement_ci": rel_ci,
         "absolute_favorable_difference_ci": diff_ci,
         "min_relative_improvement": min_relative_improvement,
-        "confidence": confidence
+        "confidence": confidence,
+        "bootstrap_design": "independent-unpaired",
+        "bootstrap_iterations": iterations,
+        "seed": seed
     }
 
 
@@ -134,15 +151,19 @@ def main() -> int:
     parser.add_argument("--seed", type=int, default=1337)
     args = parser.parse_args()
 
-    result = decide(
-        baseline=load_samples(args.baseline),
-        candidate=load_samples(args.candidate),
-        direction=args.direction,
-        min_relative_improvement=args.min_relative_improvement,
-        confidence=args.confidence,
-        iterations=args.iterations,
-        seed=args.seed,
-    )
+    try:
+        result = decide(
+            baseline=load_samples(args.baseline),
+            candidate=load_samples(args.candidate),
+            direction=args.direction,
+            min_relative_improvement=args.min_relative_improvement,
+            confidence=args.confidence,
+            iterations=args.iterations,
+            seed=args.seed,
+        )
+    except (ValueError, OSError, TypeError) as exc:
+        print(json.dumps({"decision": "INVALID", "reason": str(exc)}))
+        return 2
     print(json.dumps(result, indent=2))
     return 0 if result["decision"] == "ACCEPT" else 1
 

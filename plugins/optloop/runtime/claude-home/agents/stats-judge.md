@@ -20,7 +20,7 @@ Use the repository's benchmark manifest and artifacts. Prefer the bundled
 `metric_gate.py` for repeated numeric samples when it fits the data:
 
 ```bash
-python3 .claude/skills/statistical-acceptance/scripts/metric_gate.py \
+python3 "$HOME/.claude/skills/statistical-acceptance/scripts/metric_gate.py" \
   --baseline BASELINE_JSON \
   --candidate CANDIDATE_JSON \
   --direction lower

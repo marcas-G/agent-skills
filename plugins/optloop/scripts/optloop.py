@@ -14,20 +14,23 @@ import signal
 import subprocess
 import sys
 import time
+
+from supervisor_support import atomic_json, repository_lock, lock_is_held, tail_text, SupervisorBusy
 from typing import Any, Dict, Optional
 
 RUNTIME_TEMPLATE_DIR = Path(__file__).resolve().parents[1] / "runtime" / "claude-home"
 
 DEFAULT_CONFIG: Dict[str, Any] = {
     "loop": {
-        "parallel_candidates": 2,
+        "parallel_candidates": 1,
         "sleep_between_iterations_sec": 5,
+        "history_interval_sec": 300,
     },
     "runtime": {
         "container_home": "/opt/optloop-home",
-        "copy_user_settings": True,
+        "copy_user_settings": False,
         "overwrite_user_settings": True,
-        "copy_user_auth": True,
+        "copy_user_auth": False,
         "overwrite_user_auth": False,
     },
     "execution": {
@@ -49,15 +52,13 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         "settings_container_path": "/opt/optloop-home/.claude/settings.json",
         "passthrough_env": [
             "ANTHROPIC_AUTH_TOKEN",
+            "ANTHROPIC_API_KEY",
             "ANTHROPIC_BASE_URL",
             "API_TIMEOUT_MS",
             "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
             "ANTHROPIC_DEFAULT_HAIKU_MODEL",
             "ANTHROPIC_DEFAULT_SONNET_MODEL",
             "ANTHROPIC_DEFAULT_OPUS_MODEL",
-            "OPENAI_API_KEY",
-            "OPENROUTER_API_KEY",
-            "AZURE_OPENAI_API_KEY",
         ],
         "extra_run_args": [],
     },
@@ -93,6 +94,7 @@ def state_paths(repo: Path) -> Dict[str, Path]:
         "logs": base / "logs",
         "notes": base / "README.md",
         "runner_pid": base / "runner.pid",
+        "runner_lock": base / "runner.lock",
         "stop": base / "STOP",
         "runtime_root": runtime_root,
         "runtime_home": runtime_home,
@@ -129,9 +131,7 @@ def worker_log_container_path(container_name: str) -> str:
 
 
 def write_json(path: Path, data: Any) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-
+    atomic_json(path, data)
 
 def read_json(path: Path, default: Optional[Any] = None) -> Any:
     if not path.exists():
@@ -161,9 +161,20 @@ def deep_merge(base: Dict[str, Any], overlay: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def load_config(repo: Path) -> Dict[str, Any]:
-    cfg = read_json(state_paths(repo)["config"], {})
-    return deep_merge(DEFAULT_CONFIG, cfg)
-
+    path = state_paths(repo)["config"]
+    if not path.exists():
+        return copy.deepcopy(DEFAULT_CONFIG)
+    try:
+        cfg = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(cfg, dict):
+            raise ValueError("configuration must be an object")
+        merged = deep_merge(DEFAULT_CONFIG, cfg)
+        for key in ("loop", "runtime", "execution"):
+            if not isinstance(merged[key], dict):
+                raise ValueError(f"{key} must be an object")
+        return merged
+    except (OSError, ValueError) as exc:
+        raise OptLoopError(f"Invalid configuration {path}: {exc}") from exc
 
 def save_config(repo: Path, cfg: Dict[str, Any]) -> None:
     write_json(state_paths(repo)["config"], cfg)
@@ -373,7 +384,7 @@ def extract_anthropic_auth_token_from_settings(settings_path: Optional[Path]) ->
     return _extract_setting_value_by_keys(
         data,
         env_keys=["ANTHROPIC_AUTH_TOKEN", "anthropic_auth_token"],
-        normalized_keys={"anthropic_auth_token", "anthropicauthtoken", "auth_token", "token"},
+        normalized_keys={"anthropic_auth_token", "anthropicauthtoken"},
         exact_upper_keys={"ANTHROPIC_AUTH_TOKEN"},
     )
 
@@ -398,7 +409,7 @@ def detect_host_auth_artifacts() -> list[Path]:
         home / ".config" / "claude-code",
         home / ".config" / "@anthropic-ai" / "claude-code",
     ]
-    patterns = ["*auth*.json", "*credential*.json", "*token*.json"]
+    patterns = [".credentials.json", "credentials.json", "auth.json"]
 
     seen: set[str] = set()
     found: list[Path] = []
@@ -423,7 +434,7 @@ def detect_host_auth_artifacts() -> list[Path]:
         if not base.exists() or not base.is_dir():
             continue
         for pattern in patterns:
-            for path in sorted(base.rglob(pattern)):
+            for path in sorted(base.glob(pattern)):
                 add(path)
 
     return sorted(found, key=lambda p: str(p))
@@ -493,17 +504,53 @@ def ensure_runtime_pack(repo: Path, cfg: Optional[Dict[str, Any]] = None) -> Non
         cfg = load_config(repo)
 
     runtime_cfg = cfg.get("runtime", {})
-    if runtime_cfg.get("copy_user_settings", True):
+    if runtime_cfg.get("copy_user_settings", False):
         copy_user_settings_into_runtime(
             repo,
             cfg=cfg,
             overwrite=runtime_cfg.get("overwrite_user_settings", True),
         )
-    if runtime_cfg.get("copy_user_auth", True):
+    # Register only the bundled continuity hooks; host hooks may reference host-only commands.
+    runtime_settings = paths["runtime_claude_dir"] / "settings.json"
+    settings = load_settings_json(runtime_settings)
+    if not isinstance(settings, dict):
+        raise OptLoopError(f"Invalid worker settings: {runtime_settings}")
+    bundled_hooks = json.loads((RUNTIME_TEMPLATE_DIR / "hooks" / "hooks.json").read_text(encoding="utf-8"))
+    settings["hooks"] = bundled_hooks["hooks"]
+    write_json(runtime_settings, settings)
+    if runtime_cfg.get("copy_user_auth", False):
         copy_user_auth_into_runtime(
             repo,
             overwrite=runtime_cfg.get("overwrite_user_auth", False),
         )
+
+
+def ensure_git_excludes(repo: Path) -> None:
+    proc = run(["git", "rev-parse", "--git-path", "info/exclude"], cwd=repo, check=True)
+    path = Path(proc.stdout.strip())
+    if not path.is_absolute():
+        path = repo / path
+    path.parent.mkdir(parents=True, exist_ok=True)
+    current = path.read_text(encoding="utf-8") if path.exists() else ""
+    missing = [line for line in ("/.optloop/", "/.optloop-runtime/") if line not in current.splitlines()]
+    if missing:
+        path.write_text(current.rstrip("\n") + "\n" + "\n".join(missing) + "\n", encoding="utf-8")
+
+
+def validate_config(cfg: Dict[str, Any]) -> None:
+    if cfg["execution"].get("mode") != "docker":
+        raise OptLoopError("Only Docker execution is supported")
+    if cfg["loop"].get("parallel_candidates") != 1:
+        raise OptLoopError("Shared-workspace parallel workers are unsafe; set loop.parallel_candidates=1")
+    if cfg["execution"].get("container_workspace") != "/workspace":
+        raise OptLoopError("execution.container_workspace must be /workspace")
+    if cfg["runtime"].get("container_home") != "/opt/optloop-home":
+        raise OptLoopError("runtime.container_home must be /opt/optloop-home")
+    if cfg["execution"].get("extra_run_args"):
+        raise OptLoopError("extra_run_args can override ownership and isolation; not supported")
+    keys = cfg["execution"].get("passthrough_env")
+    if not isinstance(keys, list) or not all(isinstance(key, str) and key.isidentifier() for key in keys):
+        raise OptLoopError("passthrough_env must contain environment variable names")
 
 
 def init_repo(repo: Path) -> None:
@@ -517,11 +564,13 @@ def init_repo(repo: Path) -> None:
 
     cfg = load_config(repo)
     execution_cfg = cfg.setdefault("execution", {})
-    if execution_cfg.get("image") in {None, "", "optloop-worker:latest"}:
+    if execution_cfg.get("image") in {None, "", "optloop-worker:latest", f"optloop-{sanitize_name(repo.name)}:local"}:
         execution_cfg["image"] = default_project_image(repo)
     host_settings = resolve_settings_host_path(cfg)
     if host_settings is not None:
         execution_cfg["settings_host_path"] = str(host_settings)
+    validate_config(cfg)
+    ensure_git_excludes(repo)
     ensure_runtime_pack(repo, cfg)
     save_config(repo, cfg)
 
@@ -548,13 +597,6 @@ def init_repo(repo: Path) -> None:
             encoding="utf-8",
         )
 
-    info_exclude = repo / ".git" / "info" / "exclude"
-    if info_exclude.exists():
-        current = info_exclude.read_text(encoding="utf-8")
-        if ".optloop/" not in current:
-            suffix = "" if current.endswith("\n") or current == "" else "\n"
-            info_exclude.write_text(current + suffix + ".optloop/\n", encoding="utf-8")
-
     print(f"initialized {paths['base']}")
 
 
@@ -566,12 +608,14 @@ def set_status(repo: Path, **updates: Any) -> Dict[str, Any]:
         "accepted_total": 0,
         "rejected_total": 0,
         "active_candidates": {},
-        "execution_mode": load_config(repo)["execution"]["mode"],
+        "execution_mode": "docker",
         "target_parallel_containers": 1,
         "runtime_containers": [],
         "runtime_container_count": 0,
         "container_workers": {},
     })
+    if not isinstance(status, dict):
+        status = {}
     status.update(updates)
     status["updated_at"] = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     write_json(paths["status"], status)
@@ -654,15 +698,7 @@ def write_text(path: Path, content: str) -> None:
 
 
 def tail_file(path: Path, max_lines: int = 400) -> str:
-    if not path.exists() or not path.is_file():
-        return ""
-    lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
-    if not lines:
-        return ""
-    if len(lines) > max_lines:
-        lines = lines[-max_lines:]
-    return "\n".join(lines) + "\n"
-
+    return tail_text(path, max_lines=max_lines)
 
 def capture_iteration_history(
     repo: Path,
@@ -793,7 +829,7 @@ def sanitize_name(raw: str) -> str:
     cleaned = []
     last_dash = False
     for ch in raw.lower():
-        if ch.isalnum() or ch in {"_", ".", "-"}:
+        if ch.isascii() and (ch.isalnum() or ch in {"_", ".", "-"}):
             cleaned.append(ch)
             last_dash = False
         elif not last_dash:
@@ -804,11 +840,11 @@ def sanitize_name(raw: str) -> str:
 
 
 def default_project_image(repo: Path) -> str:
-    return f"optloop-{sanitize_name(repo.name)}:local"
+    return f"optloop-{sanitize_name(repo.name)[:40]}-{repo_key(repo)}:local"
 
 
 def runtime_container_name(repo: Path) -> str:
-    return f"optloop-{sanitize_name(repo.name)}"
+    return f"optloop-{sanitize_name(repo.name)[:40]}-{repo_key(repo)}"
 
 
 def positive_int(value: Any, default: int, minimum: int = 1, maximum: int = 64) -> int:
@@ -934,6 +970,7 @@ def run(
     check: bool = True,
     capture: bool = True,
     timeout_sec: Optional[int] = 120,
+    env: Optional[Dict[str, str]] = None,
 ) -> subprocess.CompletedProcess[str]:
     command_for_log = format_command_for_log(cmd)
     try:
@@ -943,6 +980,7 @@ def run(
             text=True,
             capture_output=capture,
             timeout=timeout_sec,
+            env=env,
         )
     except subprocess.TimeoutExpired as exc:
         raise OptLoopError(f"Command timed out after {timeout_sec}s: {command_for_log}") from exc
@@ -1033,13 +1071,10 @@ def resolve_worker_state_from_logs(base_state: str, recent_lines: list[str]) -> 
     if last_auth_issue < 0:
         return base_state
 
-    last_cycle_end = _last_matching_index(lower_lines, lambda line: "cycle_end" in line)
-    if last_cycle_end >= 0 and last_cycle_end > last_auth_issue:
-        return base_state
 
     last_cycle_end_ok = _last_matching_index(
         lower_lines,
-        lambda line: "cycle_end" in line and "exit_code=0" in line,
+        lambda line: "cycle_end" in line and line.rstrip().endswith("exit_code=0"),
     )
     if last_cycle_end_ok >= 0 and last_cycle_end_ok > last_auth_issue:
         return base_state
@@ -1102,23 +1137,40 @@ def collect_claude_processes_for_containers(container_names: list[str]) -> list[
 
 
 def list_runtime_containers(repo: Path) -> list[str]:
-    if not docker_available():
-        return []
-    base = runtime_container_name(repo)
-    proc = run(["docker", "ps", "-a", "--format", "{{.Names}}"], check=False)
-    if proc.returncode != 0:
-        return []
+    proc = run(["docker", "ps", "-a", "--filter", f"label=optloop.project_key={repo_key(repo)}",
+                "--format", "{{.Names}}"], check=True)
+    return sorted(name.strip() for name in proc.stdout.splitlines() if name.strip())
 
-    names: list[str] = []
-    for raw in (proc.stdout or "").splitlines():
-        name = raw.strip()
-        if not name:
+
+def owned_container_id(repo: Path, name: str) -> Optional[str]:
+    proc = run(["docker", "inspect", "-f", '{{.Id}} {{index .Config.Labels "optloop.project_key"}}', name],
+               check=False)
+    fields = proc.stdout.strip().split()
+    if proc.returncode == 0 and len(fields) == 2 and fields[1] == repo_key(repo):
+        return fields[0]
+    return None
+
+
+def reject_legacy_containers(repo: Path) -> None:
+    # Previous releases named containers by basename and shared the repository mount.
+    # Do not adopt or destroy them automatically.
+    proc = run(["docker", "ps", "-a", "--format", "{{.Names}}"], check=True)
+    legacy = f"optloop-{sanitize_name(repo.name)}"
+    for name in proc.stdout.splitlines():
+        if name != legacy and not (name.startswith(legacy + "-") and name[len(legacy)+1:].isdigit()):
             continue
-        if name == base or name.startswith(base + "-"):
-            names.append(name)
-    names.sort()
-    return names
+        mounts = run(["docker", "inspect", "-f", "{{json .Mounts}}", name], check=True)
+        for mount in json.loads(mounts.stdout):
+            if mount.get("Type") == "bind" and Path(mount["Source"]).resolve() == repo.resolve():
+                raise OptLoopError(f"Legacy container {name} still exists for this repository; stop and remove it with the old release before upgrading")
 
+
+def remove_owned_container(repo: Path, name: str) -> None:
+    container_id = owned_container_id(repo, name)
+    if not container_id:
+        raise OptLoopError(f"Refusing to remove container without project ownership: {name}")
+    run(["docker", "rm", "-f", container_id], check=True)
+    worker_pid_host_path(repo, name).unlink(missing_ok=True)
 
 def ensure_worker_prompt_file(repo: Path, cfg: Dict[str, Any]) -> Path:
     prompt_path = worker_prompt_host_path(repo)
@@ -1133,6 +1185,10 @@ def ensure_worker_prompt_file(repo: Path, cfg: Dict[str, Any]) -> Path:
 
 
 def probe_claude_worker(repo: Path, container_name: str) -> Dict[str, Any]:
+    container_id = owned_container_id(repo, container_name)
+    if not container_id:
+        return {"container": container_name, "supervisor_state": "not-owned-or-missing",
+                "supervisor_pid": "", "log_file": "", "last_log": ""}
     pid_path = worker_pid_container_path(container_name)
     check_script = (
         "set -eu\n"
@@ -1156,7 +1212,7 @@ def probe_claude_worker(repo: Path, container_name: str) -> Dict[str, Any]:
             "exec",
             "-e",
             f"OPTLOOP_WORKER_PIDFILE={pid_path}",
-            container_name,
+            container_id,
             "sh",
             "-lc",
             check_script,
@@ -1179,7 +1235,7 @@ def probe_claude_worker(repo: Path, container_name: str) -> Dict[str, Any]:
     recent_lines: list[str] = []
     log_host = worker_log_host_path(repo, container_name)
     if log_host.exists():
-        lines = log_host.read_text(encoding="utf-8", errors="replace").splitlines()
+        lines = tail_text(log_host, max_lines=80).splitlines()
         if lines:
             last_line = trim_text(lines[-1], 140)
             recent_lines = lines[-80:]
@@ -1196,6 +1252,9 @@ def probe_claude_worker(repo: Path, container_name: str) -> Dict[str, Any]:
 
 
 def ensure_claude_worker(repo: Path, cfg: Dict[str, Any], container_name: str) -> Dict[str, Any]:
+    container_id = owned_container_id(repo, container_name)
+    if not container_id:
+        raise OptLoopError(f"Refusing to execute in unowned container: {container_name}")
     ensure_worker_prompt_file(repo, cfg)
     command = claude_command(cfg)
     restart_delay = claude_restart_delay_sec(cfg)
@@ -1228,14 +1287,8 @@ def ensure_claude_worker(repo: Path, cfg: Dict[str, Any], container_name: str) -
         "  fi\n"
         "  while true; do\n"
         "    TS=\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"\n"
-        "    if [ -d \"$HOME/.claude-host\" ]; then\n"
-        "      mkdir -p \"$HOME/.claude\"\n"
-        "      for SRC in \"$HOME/.claude-host/.credentials.json\" \"$HOME/.claude-host/credentials.json\" \"$HOME/.claude-host/auth.json\" \"$HOME/.claude-host/settings.json\"; do\n"
-        "        if [ -f \"$SRC\" ]; then cp -f \"$SRC\" \"$HOME/.claude/$(basename \"$SRC\")\" 2>/dev/null || true; fi\n"
-        "      done\n"
-        "    fi\n"
         "    AUTH_READY=0\n"
-        "    if [ -n \"${ANTHROPIC_AUTH_TOKEN:-}\" ]; then AUTH_READY=1; fi\n"
+        "    if [ -n \"${ANTHROPIC_AUTH_TOKEN:-}${ANTHROPIC_API_KEY:-}\" ]; then AUTH_READY=1; fi\n"
         "    if [ \"$AUTH_READY\" -ne 1 ] && [ -f \"$HOME/.claude/settings.json\" ] && grep -qiE 'anthropic[_-]*auth[_-]*token' \"$HOME/.claude/settings.json\" 2>/dev/null; then AUTH_READY=1; fi\n"
         "    if [ \"$AUTH_READY\" -ne 1 ]; then\n"
         "      for AUTH_DIR in \"$HOME/.claude\" \"$HOME/.config/claude\" \"$HOME/.config/claude-code\" \"$HOME/.config/@anthropic-ai/claude-code\"; do\n"
@@ -1314,11 +1367,12 @@ def ensure_claude_worker(repo: Path, cfg: Dict[str, Any], container_name: str) -
         "-e",
         "CLAUDE_PROJECT_DIR=/workspace",
     ]
-    for key, val in passthrough_env_values(cfg).items():
-        exec_cmd += ["-e", f"{key}={val}"]
-    exec_cmd += [container_name, "sh", "-lc", start_script]
+    worker_env = passthrough_env_values(cfg)
+    for key in worker_env:
+        exec_cmd += ["-e", key]
+    exec_cmd += [container_id, "sh", "-lc", start_script]
 
-    run(exec_cmd, check=False)
+    run(exec_cmd, check=True, env={**os.environ, **worker_env})
     return probe_claude_worker(repo, container_name)
 
 
@@ -1340,9 +1394,12 @@ def ensure_runtime_container(repo: Path, cfg: Dict[str, Any], name: str) -> str:
     if not docker_image_exists(image):
         raise OptLoopError(f"Docker image not found: {image}")
 
-    ensure_runtime_pack(repo, cfg)
     paths = state_paths(repo)
     state = docker_container_state(name)
+    if state == "docker-unavailable":
+        raise OptLoopError("Cannot inspect Docker container state")
+    if state != "missing" and not owned_container_id(repo, name):
+        raise OptLoopError(f"Container name collision: {name}; refusing to adopt unowned container")
 
     runtime_cfg = cfg.get("runtime", {})
     runtime_container_home = str(
@@ -1354,26 +1411,18 @@ def ensure_runtime_container(repo: Path, cfg: Dict[str, Any], name: str) -> str:
         cfg["execution"].get("container_workspace", "/workspace")
     ).strip()
 
-    settings_host = resolve_settings_host_path(cfg)
-
-    settings_container = str(
-        cfg["execution"].get(
-            "settings_container_path",
-            f"{runtime_container_home}/.claude/settings.json",
-        )
-    ).strip()
-    host_claude_dir = resolve_host_claude_dir(cfg)
-    host_claude_mount = f"{runtime_container_home}/.claude-host"
 
     if state == "running":
         return name
-    if state in {"created", "exited", "paused", "restarting"}:
-        run(["docker", "start", name], check=True)
-        return name
+    if state != "missing":
+        remove_owned_container(repo, name)
+    worker_pid_host_path(repo, name).unlink(missing_ok=True)
 
     cmd = [
         "docker", "run", "-d",
         "--name", name,
+        "--label", f"optloop.project_key={repo_key(repo)}",
+        "--init",
         "-w", workspace,
         "-e", f"HOME={runtime_container_home}",
         "-e", f"PYTHONPATH={workspace}:{workspace}/src",
@@ -1401,20 +1450,17 @@ def ensure_runtime_container(repo: Path, cfg: Dict[str, Any], name: str) -> str:
     if user_value:
         cmd += ["--user", user_value]
 
-    for key, val in passthrough_env_values(cfg).items():
-        cmd += ["-e", f"{key}={val}"]
+    worker_env = passthrough_env_values(cfg)
+    for key in worker_env:
+        cmd += ["-e", key]
 
-    if settings_host is not None:
-        cmd += ["-v", f"{settings_host}:{settings_container}:ro"]
-    if host_claude_dir is not None:
-        cmd += ["-v", f"{host_claude_dir}:{host_claude_mount}:ro"]
 
     extra_run_args = cfg["execution"].get("extra_run_args", [])
     if isinstance(extra_run_args, list):
         cmd += [str(x) for x in extra_run_args]
 
     cmd += [image, "bash", "-lc", "sleep infinity"]
-    run(cmd, check=True)
+    run(cmd, check=True, env={**os.environ, **worker_env})
     return name
 
 
@@ -1429,26 +1475,16 @@ def ensure_runtime_containers(repo: Path, cfg: Dict[str, Any]) -> list[str]:
     existing = list_runtime_containers(repo)
     extras = [name for name in existing if name not in desired]
     for name in extras:
-        run(["docker", "rm", "-f", name], check=False)
-        try:
-            worker_pid_host_path(repo, name).unlink()
-        except FileNotFoundError:
-            pass
+        remove_owned_container(repo, name)
 
     return desired
 
 
 def stop_runtime_containers(repo: Path) -> None:
     if not docker_available():
-        return
-    names = list_runtime_containers(repo)
-    for name in names:
-        run(["docker", "rm", "-f", name], check=False)
-        try:
-            worker_pid_host_path(repo, name).unlink()
-        except FileNotFoundError:
-            pass
-
+        raise OptLoopError("Docker unavailable; container cleanup could not be verified")
+    for name in list_runtime_containers(repo):
+        remove_owned_container(repo, name)
 
 def read_pidfile(path: Path) -> Optional[int]:
     try:
@@ -1475,35 +1511,6 @@ def pid_is_alive(pid: int) -> bool:
         return False
 
 
-def acquire_lock(repo: Path) -> None:
-    pid_path = state_paths(repo)["runner_pid"]
-    current = os.getpid()
-    existing = read_pidfile(pid_path)
-    if existing is not None:
-        if existing == current:
-            pid_path.write_text(str(current), encoding="utf-8")
-            return
-        if pid_is_alive(existing):
-            raise OptLoopError(f"optloop is already running with pid {existing}. Use status/stop first.")
-        try:
-            pid_path.unlink()
-        except FileNotFoundError:
-            pass
-    pid_path.parent.mkdir(parents=True, exist_ok=True)
-    pid_path.write_text(str(current), encoding="utf-8")
-
-
-def release_lock(repo: Path) -> None:
-    pid_path = state_paths(repo)["runner_pid"]
-    existing = read_pidfile(pid_path)
-    current = os.getpid()
-    if existing is None or existing == current or not pid_is_alive(existing):
-        try:
-            pid_path.unlink()
-        except FileNotFoundError:
-            pass
-
-
 def handle_signal_factory(repo: Path):
     def _handler(signum: int, frame: Any) -> None:
         stop_path = state_paths(repo)["stop"]
@@ -1513,16 +1520,37 @@ def handle_signal_factory(repo: Path):
 
 
 def loop(repo: Path) -> None:
+    paths = state_paths(repo)
+    with repository_lock(paths["runner_lock"]):
+        if paths["stop"].exists():
+            raise OptLoopError("Pending stop marker; run optloop stop before starting")
+        previous = read_pidfile(paths["runner_pid"])
+        if previous and previous != os.getpid() and pid_is_alive(previous):
+            raise OptLoopError("Possible legacy supervisor is running; stop it with the previous version first")
+        paths["runner_pid"].write_text(str(os.getpid()), encoding="utf-8")
+        signal.signal(signal.SIGTERM, handle_signal_factory(repo))
+        signal.signal(signal.SIGINT, handle_signal_factory(repo))
+        try:
+            run_supervisor(repo)
+        except Exception as exc:
+            previous_status = read_json(paths["status"], {})
+            if not isinstance(previous_status, dict) or previous_status.get("phase") != "cleanup_failed":
+                set_status(repo, phase="failed", last_reason=str(exc))
+            raise
+        finally:
+            paths["runner_pid"].unlink(missing_ok=True)
+
+
+def run_supervisor(repo: Path) -> None:
     init_repo(repo)
     cfg = load_config(repo)
     target_parallel = target_parallel_containers(cfg)
     sleep_sec = positive_int(cfg["loop"].get("sleep_between_iterations_sec", 5), default=5, minimum=1, maximum=3600)
     initial_progress = runtime_progress_snapshot(repo)
-    acquire_lock(repo)
-    signal.signal(signal.SIGTERM, handle_signal_factory(repo))
-    signal.signal(signal.SIGINT, handle_signal_factory(repo))
     previous_status = read_json(state_paths(repo)["status"], {})
     iteration = parse_non_negative_int(previous_status.get("iteration"), default=0)
+    history_interval = positive_int(cfg["loop"].get("history_interval_sec", 300), 300, 1, 86400)
+    last_history = None
     set_status(
         repo,
         phase="starting",
@@ -1551,6 +1579,17 @@ def loop(repo: Path) -> None:
     )
     stop_file = state_paths(repo)["stop"]
     try:
+        if not stop_file.exists():
+            reject_legacy_containers(repo)
+            # Recover orphan workers under this project lock before applying new configuration.
+            stop_runtime_containers(repo)
+            image = cfg["execution"]["image"]
+            if image == default_project_image(repo):
+                build_env = {**os.environ, "CLAUDE_PROJECT_DIR": str(repo), "OPTLOOP_IMAGE_TAG": image}
+                run(["bash", str(RUNTIME_TEMPLATE_DIR.parents[1] / "bin" / "optloop-init")],
+                    cwd=repo, env=build_env, capture=False, timeout_sec=1800)
+            elif not docker_image_exists(image):
+                raise OptLoopError(f"Configured custom image does not exist: {image}")
         while not stop_file.exists():
             iteration += 1
             container_names: list[str] = []
@@ -1563,7 +1602,8 @@ def loop(repo: Path) -> None:
                 states = {name: docker_container_state(name) for name in container_names}
                 worker_statuses = ensure_claude_workers(repo, cfg, container_names)
                 worker_state_map = {name: worker_statuses.get(name, {}).get("supervisor_state", "unknown") for name in container_names}
-                workers_healthy = (not auto_start_claude(cfg)) or all(state == "alive" for state in worker_state_map.values())
+                workers_healthy = (bool(container_names) and all(state == "running" for state in states.values())
+                                   and (not auto_start_claude(cfg) or all(state == "alive" for state in worker_state_map.values())))
                 phase = "runtime_active" if workers_healthy else "runtime_degraded"
                 reason = "runtime container healthy" if workers_healthy else "claude worker not alive"
                 progress = runtime_progress_snapshot(repo)
@@ -1607,15 +1647,17 @@ def loop(repo: Path) -> None:
                         "container_count": len(container_names),
                     },
                 )
-                capture_iteration_history(
-                    repo,
-                    iteration=iteration,
-                    phase=phase,
-                    reason=reason,
-                    container_names=container_names,
-                    states=states,
-                    worker_statuses=worker_statuses,
-                )
+                if last_history is None or time.monotonic() - last_history >= history_interval:
+                    capture_iteration_history(
+                        repo,
+                        iteration=iteration,
+                        phase=phase,
+                        reason=reason,
+                        container_names=container_names,
+                        states=states,
+                        worker_statuses=worker_statuses,
+                    )
+                    last_history = time.monotonic()
             except Exception as exc:
                 err = str(exc).strip() or exc.__class__.__name__
                 reason = err
@@ -1643,18 +1685,27 @@ def loop(repo: Path) -> None:
                         "active_candidates": progress["active_candidates"],
                     },
                 )
-                capture_iteration_history(
-                    repo,
-                    iteration=iteration,
-                    phase="runtime_degraded",
-                    reason=reason,
-                    container_names=container_names,
-                    states=states,
-                    worker_statuses=worker_statuses,
-                )
-            time.sleep(sleep_sec)
+                if last_history is None or time.monotonic() - last_history >= history_interval:
+                    capture_iteration_history(
+                        repo,
+                        iteration=iteration,
+                        phase="runtime_degraded",
+                        reason=reason,
+                        container_names=container_names,
+                        states=states,
+                        worker_statuses=worker_statuses,
+                    )
+                    last_history = time.monotonic()
+            for _ in range(sleep_sec):
+                if stop_file.exists():
+                    break
+                time.sleep(1)
     finally:
-        stop_runtime_containers(repo)
+        try:
+            stop_runtime_containers(repo)
+        except Exception as exc:
+            set_status(repo, phase="cleanup_failed", last_reason=str(exc))
+            raise
         if stop_file.exists():
             try:
                 stop_file.unlink()
@@ -1671,12 +1722,11 @@ def loop(repo: Path) -> None:
         )
         runtime_log("runner_stopped", iteration=iteration)
         append_live(repo, {"event": "runner_stopped"})
-        release_lock(repo)
 
 
 def cmd_init(repo: Path) -> None:
-    init_repo(repo)
-
+    with repository_lock(state_paths(repo)["runner_lock"]):
+        init_repo(repo)
 
 def cmd_start(repo: Path) -> None:
     loop(repo)
@@ -1685,42 +1735,41 @@ def cmd_start(repo: Path) -> None:
 def cmd_stop(repo: Path) -> None:
     paths = state_paths(repo)
     paths["base"].mkdir(parents=True, exist_ok=True)
-
-    pid = read_pidfile(paths["runner_pid"])
     paths["stop"].touch()
-
-    if pid and pid_is_alive(pid):
-        try:
-            os.kill(pid, signal.SIGTERM)
-        except OSError:
-            pass
-        deadline = time.time() + 10
-        while time.time() < deadline and pid_is_alive(pid):
-            time.sleep(0.2)
-        if pid_is_alive(pid):
-            try:
-                os.kill(pid, signal.SIGKILL)
-            except OSError:
-                pass
-
-    stop_runtime_containers(repo)
-    release_lock(repo)
-    set_status(
-        repo,
-        phase="stopped",
-        last_reason="stop requested",
-        runtime_containers=[],
-        runtime_container_count=0,
-        container_workers={},
-    )
+    with repository_lock(paths["runner_lock"], timeout=30):
+        previous = read_pidfile(paths["runner_pid"])
+        if previous and previous != os.getpid() and pid_is_alive(previous):
+            raise OptLoopError("Possible legacy supervisor is running; stop it with the previous version first")
+        stop_runtime_containers(repo)
+        paths["runner_pid"].unlink(missing_ok=True)
+        paths["stop"].unlink(missing_ok=True)
+        set_status(repo, phase="stopped", last_reason="stop requested",
+                   runtime_containers=[], runtime_container_count=0, container_workers={})
     print("stopped")
 
 
+def cmd_launch(repo: Path) -> None:
+    paths = state_paths(repo)
+    if lock_is_held(paths["runner_lock"]):
+        raise OptLoopError("OptLoop supervisor is already running")
+    validate_config(load_config(repo))
+    paths["logs"].mkdir(parents=True, exist_ok=True)
+    with (paths["logs"] / "controller.out").open("a", encoding="utf-8") as log:
+        proc = subprocess.Popen([sys.executable, "-u", __file__, "start"], cwd=repo,
+                                stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                                start_new_session=True)
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        if proc.poll() is not None:
+            raise OptLoopError("Supervisor failed to launch; see .optloop/logs/controller.out")
+        if read_pidfile(paths["runner_pid"]) == proc.pid and lock_is_held(paths["runner_lock"]):
+            print(f"Supervisor started pid={proc.pid}; initialization and worker readiness are pending")
+            return
+        time.sleep(0.1)
+    raise OptLoopError("Supervisor readiness not confirmed; check status and controller log")
+
 def cmd_status(repo: Path, as_json: bool = False) -> None:
     paths = state_paths(repo)
-    if not paths["status"].exists():
-        init_repo(repo)
-        paths = state_paths(repo)
     status = read_json(paths["status"], {})
     cfg = load_config(repo)
 
@@ -1740,6 +1789,7 @@ def cmd_status(repo: Path, as_json: bool = False) -> None:
     stored_workers = status.get("container_workers", {})
     if execution_mode == "docker":
         if docker_available():
+            runtime_containers = list_runtime_containers(repo)
             for name in runtime_containers:
                 runtime_states[name] = docker_container_state(name)
                 worker_statuses[name] = probe_claude_worker(repo, name)
@@ -1771,7 +1821,7 @@ def cmd_status(repo: Path, as_json: bool = False) -> None:
             }
 
     runner_pid = read_pidfile(paths["runner_pid"])
-    runner_alive = bool(runner_pid and pid_is_alive(runner_pid))
+    runner_alive = lock_is_held(paths["runner_lock"])
 
     target_parallel = positive_int(
         status.get("target_parallel_containers"),
@@ -1782,7 +1832,7 @@ def cmd_status(repo: Path, as_json: bool = False) -> None:
 
     payload = {
         "phase": status.get("phase", "unknown"),
-        "iteration": status.get("iteration", 0),
+        "supervisor_heartbeat_count": status.get("iteration", 0),
         "accepted_total": status.get("accepted_total", 0),
         "rejected_total": status.get("rejected_total", 0),
         "active_candidates": status.get("active_candidates", {}),
@@ -1815,7 +1865,7 @@ def cmd_status(repo: Path, as_json: bool = False) -> None:
 
     summary_rows = [
         ["phase", str(payload["phase"])],
-        ["iteration", str(payload["iteration"])],
+        ["supervisor_heartbeat_count", str(payload["supervisor_heartbeat_count"])],
         ["accepted_total", str(payload["accepted_total"])],
         ["rejected_total", str(payload["rejected_total"])],
         ["active_candidates", active_count],
@@ -1878,7 +1928,6 @@ def cmd_status(repo: Path, as_json: bool = False) -> None:
 
 
 def cmd_doctor(repo: Path) -> None:
-    init_repo(repo)
     cfg = load_config(repo)
     paths = state_paths(repo)
     runtime_names = runtime_container_names(repo, cfg)
@@ -1909,7 +1958,7 @@ def cmd_doctor(repo: Path) -> None:
         }
     info = {
         "repo": str(repo),
-        "git_clean": True,
+        "git_clean": not bool(run(["git", "status", "--porcelain"], cwd=repo, check=True).stdout.strip()),
         "execution_mode": cfg["execution"].get("mode"),
         "docker_visible": docker_visible,
         "runtime_pack_present": paths["runtime_claude_dir"].exists(),
@@ -1954,7 +2003,7 @@ def cmd_logs(repo: Path, mode: str) -> None:
             return
         if has_controller:
             print("== controller.out ==")
-            controller_text = log_path.read_text(encoding="utf-8", errors="replace")[-20000:]
+            controller_text = tail_text(log_path, max_lines=400, max_bytes=20000)
             print(console_safe_text(controller_text))
         else:
             print("== controller.out ==\nNo log file found")
@@ -1962,7 +2011,7 @@ def cmd_logs(repo: Path, mode: str) -> None:
         print("")
         if has_live:
             print("== live.ndjson (last 60 events) ==")
-            lines = live_path.read_text(encoding="utf-8", errors="replace").splitlines()
+            lines = tail_text(live_path, max_lines=60).splitlines()
             for line in lines[-60:]:
                 print(console_safe_text(line))
         else:
@@ -1972,7 +2021,7 @@ def cmd_logs(repo: Path, mode: str) -> None:
         if worker_logs:
             for worker_log in worker_logs:
                 print(f"== {worker_log.name} (last 40 lines) ==")
-                lines = worker_log.read_text(encoding="utf-8", errors="replace").splitlines()
+                lines = tail_text(worker_log, max_lines=40).splitlines()
                 for line in lines[-40:]:
                     print(console_safe_text(line))
                 print("")
@@ -1995,17 +2044,16 @@ def cmd_logs(repo: Path, mode: str) -> None:
 def cmd_reset(repo: Path) -> None:
     paths = state_paths(repo)
     cmd_stop(repo)
-    for key in ["runner_pid", "stop", "status", "live"]:
-        p = paths[key]
-        if p.exists() and p.is_file():
-            p.unlink()
-    for key in ["history", "worktrees", "benchmarks", "logs", "runtime_root"]:
-        p = paths[key]
-        if p.exists():
-            shutil.rmtree(p, ignore_errors=True)
-    init_repo(repo)
-    set_status(repo, phase="idle", last_reason="workspace reset")
-    print("reset complete")
+    with repository_lock(paths["runner_lock"]):
+        for key in ("runner_pid", "stop", "status", "live"):
+            paths[key].unlink(missing_ok=True)
+        for key in ("history", "logs", "runtime_root"):
+            path = paths[key]
+            if path.exists():
+                shutil.rmtree(path)
+        init_repo(repo)
+        set_status(repo, phase="idle", last_reason="supervisor state reset; research state preserved")
+    print("Supervisor state reset; .optloop-runtime research evidence preserved")
 
 
 def find_repo_root() -> Path:
@@ -2020,6 +2068,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("init")
     sub.add_parser("start")
+    sub.add_parser("launch")
     sub.add_parser("stop")
     status = sub.add_parser("status")
     status.add_argument("--json", action="store_true", help="print status as json")
@@ -2039,6 +2088,8 @@ def main() -> int:
             cmd_init(repo)
         elif args.cmd == "start":
             cmd_start(repo)
+        elif args.cmd == "launch":
+            cmd_launch(repo)
         elif args.cmd == "stop":
             cmd_stop(repo)
         elif args.cmd == "status":
@@ -2052,7 +2103,7 @@ def main() -> int:
         else:
             parser.error(f"Unknown command: {args.cmd}")
         return 0
-    except OptLoopError as exc:
+    except (OptLoopError, SupervisorBusy) as exc:
         print(f"optloop error: {exc}", file=sys.stderr)
         return 2
     except Exception as exc:

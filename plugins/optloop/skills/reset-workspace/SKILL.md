@@ -1,6 +1,6 @@
 ---
 name: optloop-reset-workspace
-description: Reset OptLoop working state for the current repository. Use when the user asks to reset OptLoop, clear OptLoop state, reset workspace state, recover from a bad OptLoop run, or run the former /optloop:reset-workspace command.
+description: Reset OptLoop outer supervisor state for the current repository. Use when the user asks to reset OptLoop, clear OptLoop state, reset workspace state, recover from a bad OptLoop run, or run the former /optloop:reset-workspace command.
 ---
 
 # OptLoop Reset Workspace
@@ -22,4 +22,4 @@ variable references.
 
 - Do not inspect repository files before resetting.
 - Do not manually delete project files.
-- Return the reset result only.
+- Explain that reset deletes outer logs and copied runtime home, not .optloop-runtime research evidence or Git changes. Return the actual command result.

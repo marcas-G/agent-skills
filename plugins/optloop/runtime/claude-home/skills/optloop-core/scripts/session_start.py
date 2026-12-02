@@ -14,11 +14,10 @@ def detect_repo_root() -> Path:
 
 
 def ensure_layout(root: Path) -> None:
-    from pathlib import Path as _Path
-    script = root / ".claude" / "skills" / "optloop-core" / "scripts" / "ensure_runtime_layout.py"
+    script = Path(__file__).resolve().with_name("ensure_runtime_layout.py")
     if script.exists():
         import subprocess, sys
-        subprocess.run([sys.executable, str(script), "--root", str(root)], check=False)
+        subprocess.run([sys.executable, str(script), "--root", str(root)], check=True)
 
 
 def main() -> int:

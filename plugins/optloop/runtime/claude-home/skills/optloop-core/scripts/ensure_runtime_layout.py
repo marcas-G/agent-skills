@@ -27,7 +27,7 @@ def detect_repo_root() -> Path:
 
 
 def default_state(root: Path) -> dict:
-    template = root / ".claude" / "skills" / "optloop-core" / "templates" / "default_state.json"
+    template = Path(__file__).resolve().parents[1] / "templates" / "default_state.json"
     return json.loads(template.read_text(encoding="utf-8"))
 
 

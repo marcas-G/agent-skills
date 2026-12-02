@@ -30,3 +30,7 @@ Make the final accept/reject/rerun/block judgment from all available evidence.
 
 Use the JSON fixtures in `fixtures/` to sanity-check the script or understand
 accepted and rejected sample patterns.
+
+## Statistical assumptions
+
+The bundled gate uses independent, unpaired bootstrap resampling. It is not appropriate for paired measurements, time-dependent samples, repeated peeking, or metrics without positive baseline samples. Select an appropriate evaluation design before examining candidate results. `INVALID` means invalid inputs; `RERUN` means insufficient evidence or an unsupported relative metric. Neither is acceptance. The gate is optional evidence, not authority to bypass project correctness checks.

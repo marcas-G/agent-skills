@@ -1,186 +1,71 @@
-# optloop-marketplace
+# OptLoop
 
-Current plugin version: `0.1.36`
+Version: 0.2.0 (runtime reliability update)
 
-OptLoop is an outer supervisor plugin. It runs in the host repository, manages a Docker container pool, and keeps in-container Claude workers running in iterative optimization cycles.
+OptLoop keeps a Docker-hosted Claude Code worker running across bounded research sessions. The outer Python supervisor owns process and container lifecycle; the worker owns research decisions, experiments, evidence and handoffs. It is not a promise that every attempt improves the project.
 
-## What It Does
+## Quick start
 
-- Starts a detached background supervisor (`optloop start` or `/optloop:start-loop`).
-- Keeps container count aligned with `loop.parallel_candidates`.
-- Optionally auto-starts one worker loop per container (`execution.auto_start_claude=true` by default).
-- Tracks runtime state, worker health, logs, and container process visibility.
-- Persists per-iteration history under `.optloop/history/<iteration>/`.
-
-## Runtime Flow
-
-1. `optloop-launch` runs `optloop-init`, then starts `optloop start` in the background.
-2. Every loop iteration:
-   - increments `iteration`,
-   - reconciles runtime containers,
-   - probes/starts container workers,
-   - writes status + live events,
-   - captures iteration history artifacts.
-3. If workers are not healthy, phase is `runtime_degraded`.
-
-Container naming:
-
-- Primary: `optloop-<repo-name>`
-- Additional: `optloop-<repo-name>-2`, `optloop-<repo-name>-3`, ...
-
-## Requirements
-
-Host:
-
-- `bash`
-- `python3` or `python`
-- Docker daemon accessible by the current user
-
-Worker image:
-
-- `claude` CLI available in container
-- runtime dependencies installed
-- reference image: `plugins/optloop/docker/Dockerfile.example`
-
-## Build Overrides (Restricted Network)
-
-If Docker Hub access is unstable, `optloop-init` supports build overrides via environment variables:
-
-- `OPTLOOP_DOCKERFILE_PATH`: force a specific Dockerfile path
-- `OPTLOOP_BASE_IMAGE`: override `Dockerfile.example` base image
-- `OPTLOOP_NPM_REGISTRY`: override npm registry when installing Claude CLI
-- `OPTLOOP_BUILD_RETRIES`: docker build retry count (default `3`)
-- `OPTLOOP_BUILD_NO_CACHE=1`: build with `--no-cache`
-- `OPTLOOP_ALLOW_STALE_IMAGE_ON_BUILD_FAIL=1`: keep old image if rebuild fails
-
-Example:
+Install `optloop@shim` in Claude Code, or use the plugin's `bin/optloop` directly in a target Git repository. Requires Linux, macOS or WSL, Python 3.9+, Bash, Docker and an authenticated Claude CLI in the worker image.
 
 ```bash
-OPTLOOP_BASE_IMAGE=registry.cn-hangzhou.aliyuncs.com/library/node:20-bookworm-slim \
-OPTLOOP_NPM_REGISTRY=https://registry.npmmirror.com \
-bash plugins/optloop/bin/optloop-init
-```
-
-## Authentication and Settings
-
-Primary auth path is `ANTHROPIC_AUTH_TOKEN`.
-
-Credential sources used by workers:
-
-1. Host env vars from `execution.passthrough_env`
-2. `env` entries read from host settings file and passed through
-3. Runtime home auth files (`auth.json`, `credentials.json`, etc.)
-
-Settings discovery order:
-
-1. `CLAUDE_SETTINGS_PATH`
-2. `~/.claude/settings.json`
-3. `~/.claude/setting.json`
-
-Detected settings path is written to `execution.settings_host_path` and mounted read-only to `execution.settings_container_path` (default `/opt/optloop-home/.claude/settings.json`).
-
-## Commands
-
-Plugin commands:
-
-- `/optloop:start-loop`
-- `/optloop:stop-loop`
-- `/optloop:status`
-- `/optloop:doctor`
-- `/optloop:logs`
-- `/optloop:reset-workspace`
-
-CLI commands:
-
-```bash
-optloop init
-optloop start
-optloop stop
+optloop init                  # prepare/validate configuration and runtime assets
+optloop launch                # detached supervisor; initialization may still be pending
 optloop status
-optloop status --json
-optloop doctor
 optloop logs latest
-optloop logs tail
-optloop reset
+optloop stop
 ```
 
-## Files Written Under Target Repo
+`optloop start` runs the supervisor in the foreground. The Claude skill `/optloop:start-loop` invokes the detached launcher. `doctor` is diagnostic, not an initializer. `reset` clears outer supervisor state, logs and copied runtime home after stopping, but preserves `.optloop-runtime/` research evidence and does not reset Git.
 
-State:
+## Ownership and concurrency
 
-- `.optloop/config.json`
-- `.optloop/status.json`
-- `.optloop/live.ndjson`
-- `.optloop/runner.pid`
-- `.optloop/STOP`
+One supervisor per repository is enforced by a POSIX advisory lock. Containers use a repository-path hash and an ownership label; cleanup requires that label and operates on the inspected container ID. Only the Python supervisor creates/removes containers. The image builder does not manage containers. Stop requests are cooperative: a 30-second lock wait can time out while a Docker command or image build is in progress. Never interpret a timeout as successful cleanup. Use status/logs and repeat stop if necessary.
 
-Logs:
+**One writable research workspace, one worker.** Multiple containers previously shared the same Git tree and runtime state; this was not safe parallel candidate isolation. Set `loop.parallel_candidates=1`. Configurations requesting more fail explicitly. Real parallelism requires separate workspaces and state plus a single promotion authority, and is not yet implemented.
 
-- `.optloop/logs/controller.out`
-- `.optloop/logs/claude-worker-<container>.log`
+The host heartbeat count is not the number of optimization attempts. Actual accepted/rejected/active work comes from `.optloop-runtime/`. Full diagnostic snapshots are throttled by `loop.history_interval_sec` (default 300 seconds). Logs are still retained on disk; tail reads are bounded.
 
-Per-iteration archive:
-
-- `.optloop/history/<iteration>/summary.json`
-- `.optloop/history/<iteration>/status.snapshot.json`
-- `.optloop/history/<iteration>/git.status.txt`
-- `.optloop/history/<iteration>/git.diff.patch`
-- `.optloop/history/<iteration>/git.diff.staged.patch`
-- `.optloop/history/<iteration>/controller.tail.log` (if available)
-- `.optloop/history/<iteration>/worker-<container>.tail.log` (if available)
-
-Runtime pack:
-
-- `.optloop/runtime/home/.claude`
-- `.optloop/runtime/workers/*.pid`
-- `.optloop/runtime/claude_prompt.txt`
-
-## Important Config
-
-Example `.optloop/config.json` fields:
+## Configuration
 
 ```json
 {
   "loop": {
-    "parallel_candidates": 2,
-    "sleep_between_iterations_sec": 5
+    "parallel_candidates": 1,
+    "sleep_between_iterations_sec": 5,
+    "history_interval_sec": 300
+  },
+  "runtime": {
+    "copy_user_settings": false,
+    "copy_user_auth": false
   },
   "execution": {
     "mode": "docker",
-    "image": "optloop-<repo>:local",
     "auto_start_claude": true,
     "claude_command": "claude",
     "claude_skip_permissions": true,
     "auth_precheck_mode": "warn",
     "claude_restart_delay_sec": 15,
-    "settings_host_path": "",
-    "settings_container_path": "/opt/optloop-home/.claude/settings.json",
-    "passthrough_env": [
-      "ANTHROPIC_AUTH_TOKEN",
-      "ANTHROPIC_BASE_URL",
-      "ANTHROPIC_DEFAULT_SONNET_MODEL"
-    ]
+    "passthrough_env": ["ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL"]
   }
 }
 ```
 
-## Observability
+The default image is built from the bundled Dockerfile in a minimal build context. Set `execution.image` to use an existing custom image. For an explicit project Dockerfile use `OPTLOOP_DOCKERFILE_PATH` with the default image tag; make sure the build context excludes secrets, .optloop and .optloop-runtime. Build overrides: `OPTLOOP_BASE_IMAGE`, `OPTLOOP_NPM_REGISTRY`, `OPTLOOP_BUILD_RETRIES`, `OPTLOOP_BUILD_NO_CACHE=1`, `OPTLOOP_REBUILD_IMAGE=1`. Stale image reuse after failure requires explicit `OPTLOOP_ALLOW_STALE_IMAGE_ON_BUILD_FAIL=1`.
 
-- `optloop status`: summary, containers, workers, and detected Claude processes
-- `accepted_total` / `rejected_total` are sourced from `.optloop-runtime/state.json` (`accepted_count` / `rejected_count`) with fallback to counting JSON files under `.optloop-runtime/accepted` and `.optloop-runtime/rejected`.
-- `active_candidates` is sourced from `.optloop-runtime/state.json.current_attempt`.
-- `optloop logs latest`: controller log + live events + worker log tails
-- `optloop doctor`: resolved settings/auth signals and runtime diagnostics
+Worker authentication uses configured environment names from the host or the env section of Claude settings. Whole-host Claude directory mounts are no longer used. Copies of host settings/auth files are opt-in for new configurations. Old copied credentials are not automatically deleted: review existing `.optloop/runtime/home/` and config when upgrading. Environment values are not passed as literal Docker CLI arguments, but Docker administrators and the authorized worker can access container environment. Do not run against an untrusted repository or mount unrelated secrets; the worker has a writable project mount and can execute commands. Docker isolation does not make it a security boundary against all untrusted code. Use an appropriate disposable workspace and least-privilege credentials.
 
-Typical phases:
+## Durable research
 
-- `runtime_active`
-- `runtime_degraded`
-- `stopped`
+- `.optloop/`: supervisor config, status, PID/lock, STOP marker, logs and periodic history.
+- `.optloop-runtime/`: benchmark and review definitions, research attempts, evidence, decisions and handoff state.
 
-## Quick Start
+Both directories are locally Git-excluded during initialization; already tracked files are not automatically untracked. Keep research protocol fixed while comparing candidates. The bundled independent bootstrap gate is one optional source of statistical evidence, not proof of correctness and not appropriate for every experimental design.
 
-1. Install or update plugin in Claude Code.
-2. In target repo, run `/optloop:start-loop`.
-3. Check `/optloop:status` and `/optloop:logs`.
-4. If `auth_missing` appears, provide `ANTHROPIC_AUTH_TOKEN` (and base URL/model env when needed), then restart the loop.
+## Upgrade from 0.1.x
+
+Stop the old supervisor and remove its old project containers using the previous release before installing this version. New releases will not adopt or delete unlabeled legacy containers. The default image/container names now include a path hash. Existing config with `parallel_candidates>1`, non-default mount paths or `extra_run_args` must be adjusted explicitly. Existing runtime home/settings and research history are preserved unless you explicitly reset them.
+
+## Verification
+
+Tests cover statistical acceptance, bundled runtime paths, supervisor lock/atomic state and ownership checks. Actual Docker, Claude authentication, resource limits and long-running behavior require integration tests with a real worker. Do not claim those are validated solely because unit tests pass.
