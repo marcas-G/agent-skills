@@ -1,0 +1,20 @@
+{
+  "name": "shim",
+  "interface": {
+    "displayName": "Shim"
+  },
+  "plugins": [
+    {
+      "name": "optloop",
+      "source": {
+        "source": "local",
+        "path": "./plugins/optloop"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    }
+  ]
+}

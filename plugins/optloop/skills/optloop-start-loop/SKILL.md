@@ -7,16 +7,13 @@ description: Start the OptLoop background runner for the current repository. Use
 
 ## Action
 
-Run one Bash command using the installed plugin root absolute path:
+Use the local shell to run the following command with the installed package's absolute path:
 
 ```text
 bash <installed-plugin-root>/bin/optloop-launch
 ```
 
-Before calling Bash, replace `<installed-plugin-root>` with the absolute path
-of this installed plugin directory. The final Bash command must not contain
-shell expansion, command substitution, fallback probing, globs, or environment
-variable references.
+Resolve `<installed-plugin-root>` from the absolute path of this loaded SKILL.md: it is the directory two levels above the skill directory (`<root>/skills/optloop-start-loop/SKILL.md`). For example, use the installed plugin or extension package path provided by the host. Verify that the package's `bin/optloop` and `scripts/optloop.py` exist before calling it. Quote the absolute executable path as a single shell argument. Run from the user's target Git project, not from the plugin directory. If the complete package is missing, report that dependency; do not fetch, install or launch an alternate package automatically.
 
 If the user specifies an optimization goal or constraints, first persist them with `bash <installed-plugin-root>/bin/optloop goal '<user objective>'`, passing the actual user intent as one safely shell-quoted argument. Do not invent constraints or silently replace an existing goal. If setting the goal fails, report the error rather than launching with a different goal.
 
